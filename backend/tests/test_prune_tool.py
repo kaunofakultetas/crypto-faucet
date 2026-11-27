@@ -6,8 +6,9 @@
 #  its DB_PATH and argv patched: its default path is the
 #  app's, the walk is per network from the named wallets, it
 #  refuses an empty root set, --apply deletes exactly the
-#  unreachable rows, and the flagged contract/hub rows the
-#  explorer depends on survive the orphan cleanup.
+#  unreachable rows and the refresh marks of the addresses that
+#  lost them, and the flagged contract/hub rows the explorer
+#  depends on survive the orphan cleanup.
 ############################################################
 
 
@@ -78,6 +79,14 @@ class PruneToolTests(unittest.TestCase):
                     prune.main()
         return out.getvalue()
 
+    def scraped(self, network, address, block):
+        with get_db_connection(self.db_path) as conn:
+            conn.execute('INSERT INTO Graph_Scrapes (network, address, last_block) VALUES (?, ?, ?)', [network, address, block])
+
+    def marks(self):
+        with get_db_connection(self.db_path) as conn:
+            return [tuple(row) for row in conn.execute('SELECT network, address FROM Graph_Scrapes ORDER BY network, address')]
+
     def remaining(self):
         with get_db_connection(self.db_path) as conn:
             return [tuple(row) for row in conn.execute(
@@ -95,6 +104,19 @@ class PruneToolTests(unittest.TestCase):
         self.run_tool()
 
         self.assertEqual(self.remaining(), [('net', self.ROOT, self.A)])
+
+    def test_a_pruned_address_loses_its_refresh_mark(self):
+        # Its cached history is gone — its next refresh must start
+        # from block 0, not from the old mark
+        self.name(self.ROOT)
+        self.insert('net', self.ROOT, self.A, 1)
+        self.insert('net', self.X, self.Y, 2)
+        for address in (self.A, self.X, self.Y):
+            self.scraped('net', address, 2)
+
+        self.run_tool()
+
+        self.assertEqual(self.marks(), [('net', self.A)])
 
     def test_a_dry_run_deletes_nothing(self):
         self.name(self.ROOT)

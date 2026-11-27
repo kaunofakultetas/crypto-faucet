@@ -15,10 +15,11 @@
 #  has no graph: get_networks reports has_explorer=false, the
 #  SPA hides it, and a direct request for it is a 400.
 #
-#  Refreshes are INCREMENTAL — each one resumes from the last
-#  block already stored for that address instead of re-pulling
-#  the whole history — and an Etherscan outage degrades to
-#  serving the SQLite cache instead of blanking the graph.
+#  Refreshes are INCREMENTAL — each one resumes from the block
+#  that address' own last refresh reached (Graph_Scrapes)
+#  instead of re-pulling the whole history — and an Etherscan
+#  outage degrades to serving the SQLite cache instead of
+#  blanking the graph.
 #  Degrading is not hiding: the failure sentence of an
 #  address' latest failed refresh (failure_reasons — a
 #  refused API key, a rate limit, a server that did not
@@ -74,7 +75,7 @@ ADDRESS_PATTERN = re.compile(r'^0x[0-9a-fA-F]{40}$')
 MAX_NAME_LENGTH = 64
 
 # Pages of 1000 one refresh will fetch before stopping — the
-# next refresh resumes from the last stored block, so a long
+# next refresh resumes where this one stopped, so a long
 # history arrives in chunks instead of one unbounded pull.
 # Ten, because Etherscan serves at most 10000 rows of one
 # query (page × offset): it refuses an eleventh page of 1000,
@@ -84,9 +85,9 @@ MAX_PAGES_PER_REFRESH = 10
 
 
 # How many blocks an incremental refresh re-fetches BELOW the
-# last stored block — a small overlap so a testnet reorg near
-# the tip can't leave a stale row behind (the upsert makes
-# re-fetching harmless).
+# block the last refresh reached — a small overlap so a
+# testnet reorg near the tip can't leave a stale row behind
+# (the upsert makes re-fetching harmless).
 REORG_OVERLAP_BLOCKS = 10
 
 
@@ -500,12 +501,16 @@ class EtherscanExplorer:
     ############################################################
     #
     # One INCREMENTAL Etherscan -> SQLite refresh: resume from
-    # the last block already stored for this address (minus the
-    # small reorg overlap) instead of re-pulling the entire
+    # the block this address' own last refresh reached (minus
+    # the small reorg overlap) instead of re-pulling the entire
     # history — the common live refresh fetches zero or a
-    # handful of rows instead of thousands. A never-seen
-    # address naturally starts from block 0 and gets its full
-    # past.
+    # handful of rows instead of thousands. An address never
+    # refreshed starts from block 0 and gets its full past.
+    #
+    # Only the address' OWN refresh moves its mark in
+    # Graph_Scrapes. Rows stored while refreshing a neighbour
+    # (the faucet's payout to a student) don't: the history
+    # before them was never fetched for this address.
     #
     # A fetched history that turns out to belong to a PUBLIC
     # HUB (more distinct counterparties than
@@ -526,13 +531,12 @@ class EtherscanExplorer:
     def _refresh_address(self, network, address):
         with get_db_connection() as conn:
             row = conn.execute('''
-                SELECT MAX(block_number) FROM Graph_Transactions
-                WHERE network = ?
-                  AND (from_address = ? OR to_address = ?)
-            ''', [network.lower(), address.lower(), address.lower()]).fetchone()
+                SELECT last_block FROM Graph_Scrapes
+                WHERE network = ? AND address = ?
+            ''', [network.lower(), address.lower()]).fetchone()
 
-        last_block = row[0] if row and row[0] else 0
-        start_block = max(0, last_block - REORG_OVERLAP_BLOCKS)
+        last_block = row[0] if row else None
+        start_block = 0 if last_block is None else max(0, last_block - REORG_OVERLAP_BLOCKS)
 
         transactions, cut_short = self.fetch_all_transactions_from_etherscan(address, network, start_block)
 
@@ -570,6 +574,17 @@ class EtherscanExplorer:
                 return cut_short
 
         self.store_transactions(transactions, network)
+
+        # The mark moves only after the rows are stored — a failed
+        # store fetches them again next time
+        reached = max((int(tx['blockNumber']) for tx in transactions), default=last_block or 0)
+        with get_db_connection() as conn:
+            conn.execute('''
+                INSERT INTO Graph_Scrapes (network, address, last_block)
+                VALUES (?, ?, ?)
+                ON CONFLICT(network, address) DO UPDATE SET
+                    last_block = MAX(Graph_Scrapes.last_block, excluded.last_block)
+            ''', [network.lower(), address.lower(), reached])
         return cut_short
 
 
@@ -681,7 +696,8 @@ class EtherscanExplorer:
         # per address. A HISTORICAL window serves straight from
         # SQLite: the full-history scrape captured old days long ago
         # and they cannot change — unless this address was NEVER
-        # scraped at all, in which case one fetch fills in its past.
+        # scraped itself (rows from a neighbour's scrape don't
+        # count), in which case one fetch fills in its past.
         # A known CONTRACT or PUBLIC HUB is never scraped at
         # all: a global contract's history (a token like LINK)
         # or a community faucet's is the whole testnet's
@@ -701,13 +717,11 @@ class EtherscanExplorer:
 
             needs_first_fetch = False
             if not is_live_window:
-                seen = conn.execute('''
-                    SELECT 1 FROM Graph_Transactions
-                    WHERE network = ?
-                      AND (from_address = ? OR to_address = ?)
-                    LIMIT 1
-                ''', [network.lower(), address.lower(), address.lower()]).fetchone()
-                needs_first_fetch = seen is None
+                scraped = conn.execute('''
+                    SELECT 1 FROM Graph_Scrapes
+                    WHERE network = ? AND address = ?
+                ''', [network.lower(), address.lower()]).fetchone()
+                needs_first_fetch = scraped is None
 
         should_refresh = (is_live_window or needs_first_fetch) and not never_scrape
         if should_refresh and self._claim_refresh_slot(fetch_key):

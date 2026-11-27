@@ -113,6 +113,18 @@ def init_db_tables():
         conn.execute('''
             CREATE INDEX IF NOT EXISTS idx_graph_transactions_network_timestamp ON Graph_Transactions(network, timestamp)
         ''')
+        # The block each address' OWN Etherscan refresh reached —
+        # where its next refresh resumes. A new table, so an
+        # existing database gets it on the next boot; with no row an
+        # address is fetched whole once
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS [Graph_Scrapes] (
+                [network] TEXT NOT NULL,
+                [address] TEXT NOT NULL,
+                [last_block] INTEGER NOT NULL,
+                PRIMARY KEY ([network], [address])
+            );
+        ''')
         #####################################################################
 
 

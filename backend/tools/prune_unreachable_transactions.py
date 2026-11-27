@@ -27,7 +27,9 @@
 #  Dry run by default — prints what WOULD be deleted. Pass
 #  --apply to actually delete (make a copy of the database
 #  first). Deleted history is only a cache: anything a future
-#  sweep legitimately reaches is re-fetched from Etherscan.
+#  sweep legitimately reaches is re-fetched from Etherscan —
+#  the addresses that lost rows lose their refresh mark
+#  (Graph_Scrapes) too, so their next refresh starts at block 0.
 #
 #  Run inside the backend container:
 #    sudo docker exec faucet-backend python tools/prune_unreachable_transactions.py
@@ -176,16 +178,19 @@ def prune(conn, apply_changes):
 
 
     # STEP 4: delete the stranger rows (by rowid — the cached
-    # schema's id column is not a rowid alias and can be NULL),
-    # then the unnamed, unflagged addresses that no remaining
-    # transaction mentions. Named ones are kept unconditionally
-    # (a label is the operator's deliberate act) and so are the
-    # flagged contracts/hubs (the explorer's classification —
-    # losing them would let the next sweep scrape a hub again).
-    # VACUUM reclaims the space.
-    # =========================================================
+    # schema's id column is not a rowid alias and can be NULL)
+    # and their endpoints' refresh marks — their cached history
+    # is no longer whole — then the unnamed, unflagged addresses
+    # that no remaining transaction mentions. Named ones are kept
+    # unconditionally (a label is the operator's deliberate act)
+    # and so are the flagged contracts/hubs (the explorer's
+    # classification — losing them would let the next sweep
+    # scrape a hub again). VACUUM reclaims the space.
+    # ===========================================================
     conn.executemany("DELETE FROM Graph_Transactions WHERE rowid = ?",
                      [(row['rid'],) for row in drop])
+    conn.executemany("DELETE FROM Graph_Scrapes WHERE network = ? AND address = ?",
+                     sorted({(row['network'], row[end]) for row in drop for end in ('from_address', 'to_address')}))
 
     remaining = {row[0] for row in conn.execute("SELECT from_address FROM Graph_Transactions")} | \
                 {row[0] for row in conn.execute("SELECT to_address FROM Graph_Transactions")}

@@ -25,8 +25,8 @@
 #                  refresh succeeds, and the database's own
 #                  words instead of a bare 500
 #
-#  Each test runs against its own throwaway SQLite file — no
-#  network, no real database.
+#  Each test runs against its own throwaway SQLite file with
+#  the production schema — no network, no real database.
 ############################################################
 
 
@@ -45,6 +45,7 @@ from unittest.mock import patch
 import requests
 
 from app.database.db import get_db_connection
+from app.database.db_init import init_db_tables
 from app.evm_faucet.explorer import (
     EtherscanExplorer,
     HUB_COUNTERPARTY_THRESHOLD,
@@ -131,10 +132,10 @@ def scripted(replies, calls=None):
 # ExplorerTestCase
 ############################################################
 #
-# The shared fixture: a throwaway SQLite file carrying the two
-# Graph_* tables, the explorer's get_db_connection pointed at
-# it, and one EtherscanExplorer that trusts the faucet
-# address.
+# The shared fixture: a throwaway SQLite file carrying the
+# production schema (init_db_tables), the explorer's
+# get_db_connection pointed at it, and one EtherscanExplorer
+# that trusts the faucet address.
 #
 # Used by:
 #   - every test class below
@@ -145,23 +146,8 @@ class ExplorerTestCase(unittest.TestCase):
     def setUp(self):
         handle, self.db_path = tempfile.mkstemp(suffix='.db')
         os.close(handle)
-        with get_db_connection(self.db_path) as conn:
-            conn.execute('''
-                CREATE TABLE Graph_Addresses (
-                    address TEXT NULL, name TEXT NULL,
-                    is_contract INTEGER NULL, is_hub INTEGER NULL,
-                    UNIQUE (address)
-                )
-            ''')
-            conn.execute('''
-                CREATE TABLE Graph_Transactions (
-                    id INTEGER PRIMARY KEY,
-                    network TEXT NULL, from_address TEXT NULL, to_address TEXT NULL,
-                    value REAL NULL, hash TEXT NULL,
-                    block_number INTEGER NULL, timestamp INTEGER NULL,
-                    UNIQUE (network, hash)
-                )
-            ''')
+        with patch('app.database.db_init.get_db_connection', side_effect=lambda: get_db_connection(self.db_path)):
+            init_db_tables()
 
         self.db_patch = patch(
             'app.evm_faucet.explorer.get_db_connection',
@@ -172,7 +158,9 @@ class ExplorerTestCase(unittest.TestCase):
 
     def tearDown(self):
         self.db_patch.stop()
-        os.unlink(self.db_path)
+        for suffix in ('', '-wal', '-shm'):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(self.db_path + suffix)
 
     def address_flags(self, address):
         with get_db_connection(self.db_path) as conn:
@@ -303,44 +291,58 @@ class ExplorerFetchGateTests(ExplorerTestCase):
 
         return calls, fake_fetch
 
+    def refresh(self, address, history=None, network='testchain'):
+        # One refresh with Etherscan answering `history`; hands back
+        # the block it started from
+        calls, fake_fetch = self.fetch_recorder(history)
+        with patch.object(self.explorer, 'fetch_all_transactions_from_etherscan', fake_fetch):
+            self.explorer._refresh_address(network, address)
+        return calls[0]['start_block']
+
     def test_never_seen_address_fetches_full_history(self):
-        calls, fake_fetch = self.fetch_recorder()
-        with patch.object(self.explorer, 'fetch_all_transactions_from_etherscan', fake_fetch):
-            self.explorer._refresh_address('testchain', STUDENT)
+        self.assertEqual(self.refresh(STUDENT), 0)
 
-        self.assertEqual(calls[0]['start_block'], 0)
+    def test_refresh_resumes_where_its_own_last_refresh_stopped(self):
+        # The incremental contract: re-fetch only from the block the
+        # last refresh reached, minus a small reorg overlap
+        self.refresh(STUDENT, [make_tx(FAUCET, STUDENT, 500)])
 
-    def test_refresh_resumes_from_the_last_stored_block(self):
-        # The incremental contract: re-fetch only from the tip, minus
-        # a small reorg overlap
-        self.explorer.store_transactions([make_tx(FAUCET, STUDENT, 500)], 'testchain')
+        self.assertEqual(self.refresh(STUDENT), 500 - REORG_OVERLAP_BLOCKS)
 
-        calls, fake_fetch = self.fetch_recorder()
-        with patch.object(self.explorer, 'fetch_all_transactions_from_etherscan', fake_fetch):
-            self.explorer._refresh_address('testchain', STUDENT)
+    def test_a_row_stored_for_a_neighbour_does_not_move_the_resume_point(self):
+        # The faucet's refresh stores its payout to the student at
+        # block 500 — the student's own history below it was never
+        # fetched, and must not be skipped
+        self.refresh(STUDENT, [make_tx(STUDENT, TOKEN, 100)])
+        self.refresh(FAUCET, [make_tx(FAUCET, STUDENT, 500)])
 
-        self.assertEqual(calls[0]['start_block'], 500 - REORG_OVERLAP_BLOCKS)
+        self.assertEqual(self.refresh(STUDENT), 100 - REORG_OVERLAP_BLOCKS)
+
+    def test_an_address_known_only_through_a_neighbour_fetches_its_full_history(self):
+        self.refresh(FAUCET, [make_tx(FAUCET, STUDENT, 500)])
+
+        self.assertEqual(self.refresh(STUDENT), 0)
 
     def test_resume_point_never_goes_below_zero(self):
         # An address whose only activity is under the overlap width
-        self.explorer.store_transactions([make_tx(FAUCET, STUDENT, 3)], 'testchain')
+        self.refresh(STUDENT, [make_tx(FAUCET, STUDENT, 3)])
 
-        calls, fake_fetch = self.fetch_recorder()
-        with patch.object(self.explorer, 'fetch_all_transactions_from_etherscan', fake_fetch):
-            self.explorer._refresh_address('testchain', STUDENT)
-
-        self.assertEqual(calls[0]['start_block'], 0)
+        self.assertEqual(self.refresh(STUDENT), 0)
 
     def test_resume_point_is_per_network(self):
         # Another network's blocks must not move this network's
         # resume point
-        self.explorer.store_transactions([make_tx(FAUCET, STUDENT, 900)], 'othernet')
+        self.refresh(STUDENT, [make_tx(FAUCET, STUDENT, 900)], network='othernet')
 
-        calls, fake_fetch = self.fetch_recorder()
-        with patch.object(self.explorer, 'fetch_all_transactions_from_etherscan', fake_fetch):
-            self.explorer._refresh_address('testchain', STUDENT)
+        self.assertEqual(self.refresh(STUDENT), 0)
 
-        self.assertEqual(calls[0]['start_block'], 0)
+    def test_rows_that_could_not_be_stored_are_fetched_again(self):
+        # The mark moves only once the rows are in the cache
+        with patch.object(self.explorer, 'store_transactions', side_effect=sqlite3.OperationalError('disk full')):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.refresh(STUDENT, [make_tx(FAUCET, STUDENT, 500)])
+
+        self.assertEqual(self.refresh(STUDENT), 0)
 
     def test_live_window_refreshes(self):
         # A window touching the last hour is "now" — refresh
@@ -350,7 +352,7 @@ class ExplorerFetchGateTests(ExplorerTestCase):
 
     def test_historical_window_of_a_known_address_serves_cache(self):
         # Old days cannot change — no Etherscan call at all
-        self.explorer.store_transactions([make_tx(FAUCET, STUDENT, 100)], 'testchain')
+        self.refresh(STUDENT, [make_tx(FAUCET, STUDENT, 100)])
 
         with patch.object(self.explorer, '_refresh_address') as refresh:
             data, status = self.explorer.get_stored_transactions(
@@ -366,6 +368,25 @@ class ExplorerFetchGateTests(ExplorerTestCase):
             self.explorer.get_stored_transactions(
                 'testchain', STUDENT, self.now() - 172800, self.now() - 86400)
         refresh.assert_called_once()
+
+    def test_historical_window_of_an_address_seen_only_through_a_neighbour_fetches_once(self):
+        # Rows from the faucet's scrape don't make the student scraped
+        self.refresh(FAUCET, [make_tx(FAUCET, STUDENT, 100)])
+
+        with patch.object(self.explorer, '_refresh_address') as refresh:
+            self.explorer.get_stored_transactions(
+                'testchain', STUDENT, self.now() - 172800, self.now() - 86400)
+        refresh.assert_called_once()
+
+    def test_an_address_without_any_history_is_fetched_once_for_old_days(self):
+        # A refresh that finds nothing still counts as done
+        calls, fake_fetch = self.fetch_recorder()
+        with patch.object(self.explorer, 'fetch_all_transactions_from_etherscan', fake_fetch):
+            self.explorer.get_stored_transactions('testchain', STUDENT, self.now() - 172800, self.now() - 86400)
+            with patch('app.evm_faucet.explorer.time.time', return_value=time.time() + 61):
+                self.explorer.get_stored_transactions('testchain', STUDENT, self.now() - 172800, self.now() - 86400)
+
+        self.assertEqual(len(calls), 1)
 
     def test_repeat_requests_are_throttled(self):
         # The graph sweeps every address every few seconds — only the
@@ -730,6 +751,17 @@ class ExplorerRefreshTests(ExplorerTestCase):
         self.assertEqual(self.stored_tx_count(), 1000)
         # …and the failure that cut the paging short is handed back
         self.assertIs(failure, cut)
+
+    def test_a_refresh_cut_short_resumes_after_the_rows_it_kept(self):
+        calls = []
+        replies = [FakeResponse({'status': '1', 'result': self.full_page()}), requests.ConnectionError('rate limited'),
+                   FakeResponse({'status': '0', 'message': 'No transactions found', 'result': []})]
+
+        with patch('app.evm_faucet.explorer.requests.get', scripted(replies, calls)):
+            self.explorer._refresh_address('testchain', FAUCET)
+            self.explorer._refresh_address('testchain', FAUCET)
+
+        self.assertEqual(calls[-1]['startblock'], 1100 - REORG_OVERLAP_BLOCKS)
 
     def test_a_failure_on_the_first_page_still_raises(self):
         with patch('app.evm_faucet.explorer.requests.get', scripted([requests.ConnectionError('down')])):
