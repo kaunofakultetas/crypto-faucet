@@ -125,7 +125,21 @@ UTXO_NETWORK_CONFIGS = {
     #     'explorer': {
     #         'block_explorer': 'https://blockexplorer.one/dogecoin/testnet',
     #     },
-    # }
+    # },
+    'btc5': {
+        'id': 6,
+        'short_name': "tBTC5",
+        'full_name': 'Bitcoin Testnet5',
+        'faucet': {
+            'coin': 'bitcoin',
+            'network': 'testnet',
+            'chunk_size': 0.1,
+            'electrum_server': 'ip-158-129-172-247--54002:443',
+        },
+        'explorer': {
+            'block_explorer': 'https://mempool.space/testnet5',
+        },
+    },
 }
 
 

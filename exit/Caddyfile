@@ -39,6 +39,11 @@
                 proxy 158.129.172.247:53002
             }
 
+            @exit_utxo_btc5 tls sni ip-158-129-172-247--54002
+            route @exit_utxo_btc5 {
+                proxy 158.129.172.247:54002
+            }
+
 
 
 
