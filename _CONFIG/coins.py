@@ -91,8 +91,8 @@ UTXO_NETWORK_CONFIGS = {
             'coin': 'bitcoin',
             'network': 'testnet',
             'chunk_size': 0.005,
-            # 'electrum_server': 'ip-158-129-172-247--51002:443',
-            'electrum_server': 'electrum.blockstream.info--60002:443',
+            'electrum_server': 'ip-158-129-172-247--51002:443',
+            # 'electrum_server': 'electrum.blockstream.info--60002:443',
         },
         'explorer': {
             'block_explorer': 'https://mempool.space/testnet',
