@@ -3,8 +3,8 @@
 //
 //  A place to build Bitcoin's locks and open them, and to
 //  watch a full node decide. Two transactions stand on top:
-//  A makes coins, each under a lock, and B spends one of
-//  them. Under them is the one thing the page is about — what
+//  A makes one coin under a lock, and B spends it. Under
+//  them is the one thing the page is about — what
 //  B brings and the lock it has to open, in a line, in the
 //  order a node goes through them, with any script that
 //  stands behind a hash or a Taproot key under them, and the
@@ -16,7 +16,7 @@
 //  the opcodes, data made on the spot — and the moment a tile
 //  lands, the node's whole check is done again: the stack
 //  shows what the scripts as they stand leave behind, and the
-//  arrow between the transactions says whether B opens the
+//  line between the transactions says whether B opens the
 //  lock. Going through the check word by word is then one
 //  press away — the play button, or a press on any word.
 //
@@ -52,7 +52,7 @@ import Player from './components/Player';
 import SceneBar from './components/SceneBar';
 import ScriptLine from './components/ScriptLine';
 import StackView from './components/StackView';
-import { Arrow, TransactionA, TransactionB } from './components/Transactions';
+import Transactions from './components/Transactions';
 
 
 
@@ -64,7 +64,7 @@ import { Arrow, TransactionA, TransactionB } from './components/Transactions';
 // BitcoinScriptPage (default export)
 // -----------------------------------------------------------
 //
-// The scenes on top, the two transactions with the arrow
+// The scenes on top, the two transactions with the line
 // between them, and under them the tray of pieces beside the
 // stage: the scripts, the stack with the player, and the
 // drawer of further settings. On a narrow screen the stage
@@ -89,11 +89,7 @@ export default function BitcoinScriptPage() {
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-4">
       <SceneBar example={example} visit={visit} canUndo={canUndo} onLoad={load} onUndo={undo} onRestart={restart} />
 
-      <div className="grid items-stretch gap-2 md:grid-cols-[minmax(0,5fr)_auto_minmax(0,7fr)]">
-        <TransactionA state={state} model={model} verdict={verdict} change={change} />
-        <Arrow verdict={verdict} />
-        <TransactionB state={state} model={model} verdict={verdict} change={change} />
-      </div>
+      <Transactions state={state} model={model} verdict={verdict} change={change} />
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <PieceTray state={state} model={model} rows={rows} change={change} addKey={addKey} className="order-2 lg:order-1 lg:w-[360px] lg:shrink-0" />

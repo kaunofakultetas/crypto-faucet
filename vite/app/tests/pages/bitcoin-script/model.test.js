@@ -26,7 +26,7 @@
 //    - the words: every step of every scene can be told, and
 //      a value is called what it is
 //    - the reducer: every change a student can make — key
-//      pairs, data, outputs, payments — and what it must not
+//      pairs, data, A's output, payments — and what it must not
 //      allow
 //    - signatures kept as they were go stale when the
 //      transaction changes
@@ -135,7 +135,7 @@ describe('the scenes', () => {
   it('brings only key pairs the scene uses, always the same ones under the same numbers', () => {
     for (const { state } of EXAMPLES) {
       const numbers = state.keys.map((key) => key.id);
-      const scripts = [state.unlock, state.witness, state.redeem, state.witnessScript, ...state.leaves, ...state.outputs.map((output) => output.lock)].join(' ');
+      const scripts = [state.unlock, state.witness, state.redeem, state.witnessScript, ...state.leaves, state.output.lock].join(' ');
       const named = [...scripts.matchAll(/<\w+:(\d+)>/g)].map((match) => Number(match[1]));
       const used = [...named, ...state.payments.map((payment) => payment.to)];
 
@@ -148,7 +148,7 @@ describe('the scenes', () => {
 
   it('gives everything in a scene a number of its own', () => {
     for (const { state } of EXAMPLES) {
-      const numbers = [...state.keys, ...state.outputs, ...state.payments, ...state.data].map((entry) => entry.id);
+      const numbers = [...state.keys, ...state.payments, ...state.data].map((entry) => entry.id);
 
       expect(new Set(numbers).size).toBe(numbers.length);
       expect(Math.max(...numbers)).toBeLessThan(state.nextId);
@@ -367,36 +367,15 @@ describe('the outputs of a Lightning commitment transaction', () => {
   });
 
 
-  it('writes every output as the network does: a script behind its hash, the other side\'s share to a witness key hash', () => {
-    const kinds = (id) => buildModel(stateOf(id)).a.outputs.map((output) => output.lock.kind);
+  it('locks every output behind the hash of its script, as the network does, and opens it from the witness', () => {
     const toLocal = buildModel(stateOf('ln-to-local'));
-    const payment = buildModel(stateOf('ln-htlc-offered'));
 
-    expect(kinds('ln-to-local')).toEqual(['p2wpkh', 'p2wsh']);
-    expect(kinds('ln-penalty')).toEqual(['p2wpkh', 'p2wsh']);
-    expect(kinds('ln-htlc-offered')).toEqual(['p2wsh', 'p2wpkh', 'p2wsh']);
-    expect(kinds('ln-htlc-received')).toEqual(['p2wsh', 'p2wpkh', 'p2wsh']);
+    for (const id of ['ln-to-local', 'ln-penalty', 'ln-htlc-offered', 'ln-htlc-received']) {
+      expect(buildModel(stateOf(id)).a.output.lock.kind).toBe('p2wsh');
+    }
     expect(toLocal.b.spends.lock.hash).toBe(sha256Hex(toLocal.b.witnessScript.hex));
-    expect(payment.a.outputs[2].lock.hash).toBe(toLocal.b.spends.lock.hash);
-    expect(payment.a.outputs[1].lock.hash).toBe(payment.keys.find((key) => key.id === GABIJA).publicKeyHash);
     expect(toLocal.b.unlock.hex).toBe('');
     expect(toLocal.b.witness.stack.at(-1)).toBe(toLocal.b.witnessScript.hex);
-  });
-
-
-  it('lets the other side take her own share with her signature and key alone, from the same transaction', () => {
-    const hers = [{ type: 'spend', index: 0 }, { type: 'payment/amount', index: 0, text: '0.0199' }];
-
-    expect(verdict('ln-to-local', ...hers, { type: 'witness', text: `<sig:${GABIJA}> <pubkey:${GABIJA}>` }, { type: 'sequence', text: '' }).valid).toBe(true);
-    expect(verdict('ln-to-local', ...hers)).toMatchObject({ valid: false, failed: 'script', error: { code: 'witness-key-mismatch', count: 3 } });
-  });
-
-
-  it('lays a commitment transaction\'s outputs out smallest first, as the specification orders them', () => {
-    for (const id of ['ln-to-local', 'ln-penalty', 'ln-htlc-offered', 'ln-htlc-received']) {
-      const amounts = buildModel(stateOf(id)).a.outputs.map((output) => output.amount.value);
-      expect(amounts).toEqual([...amounts].sort((one, other) => one - other));
-    }
   });
 
 
@@ -452,7 +431,7 @@ describe('swaps between chains', () => {
 
 
   it('lets a chain hold as many coins as it will ever have, and says so in its own words', () => {
-    const tooMany = (id, text) => buildModel(after(stateOf(id), { type: 'output/amount', index: 0, text })).problems.map(problemText);
+    const tooMany = (id, text) => buildModel(after(stateOf(id), { type: 'output/amount', text })).problems.map(problemText);
 
     expect(tooMany('swap-ltc', '30000000')).toEqual([]);
     expect(tooMany('swap-ltc', '84000001')).toEqual(['Tiek laitkoinų nebus niekada — jų iš viso 84 milijonai.']);
@@ -809,7 +788,7 @@ describe('what each signature signs', () => {
 
   it('signs every signature for the place it stands at: the same key twice, against two different scripts', () => {
     const lock = `<pubkey:${JONAS}> OP_CHECKSIGVERIFY OP_CODESEPARATOR <pubkey:${JONAS}> OP_CHECKSIG`;
-    const model = built('p2pk', { type: 'output/lock', index: 0, text: lock }, { type: 'unlock', text: `<sig:${JONAS}> <sig:${JONAS}>` });
+    const model = built('p2pk', { type: 'output/lock', text: lock }, { type: 'unlock', text: `<sig:${JONAS}> <sig:${JONAS}>` });
     const [late, early] = model.signing.signatures;
 
     expect(model.verification.valid).toBe(true);
@@ -1107,7 +1086,7 @@ describe('key pairs and data', () => {
   it('lets the new key pair lock and unlock a coin', () => {
     const added = after(start, { type: 'key/add', privateKey: freshKey() });
     const id = added.keys.at(-1).id;
-    const state = after(added, { type: 'output/lock', index: 0, text: payTo(id) }, { type: 'unlock', text: `<sig:${id}> <pubkey:${id}>` });
+    const state = after(added, { type: 'output/lock', text: payTo(id) }, { type: 'unlock', text: `<sig:${id}> <pubkey:${id}>` });
 
     expect(buildModel(state).verification.valid).toBe(true);
   });
@@ -1195,44 +1174,19 @@ describe('the two transactions', () => {
 
   const start = stateOf('p2pkh');
 
-  it('adds an output locked to a key pair that has none yet, or to the first pair when all have one', () => {
-    const state = after(start, { type: 'output/add' });
-    expect(state.outputs).toHaveLength(3);
-    expect(state.outputs[2]).toMatchObject({ amount: '0.1', lock: payTo(JONAS) });
+  it('gives transaction A exactly one output, and changes its amount and its lock in place', () => {
+    const state = after(start, { type: 'output/amount', text: '0.7' }, { type: 'output/lock', text: payTo(GABIJA) });
 
-    const withSpare = after(start, { type: 'key/add', privateKey: freshKey() }, { type: 'output/add' });
-    expect(withSpare.outputs[2].lock).toBe(payTo(start.nextId));
-  });
-
-
-  it('adds no more outputs than the page has room for', () => {
-    let state = start;
-    for (let count = 0; count < 10; count += 1) state = reduce(state, { type: 'output/add' });
-
-    expect(state.outputs).toHaveLength(LIMITS.OUTPUTS);
-  });
-
-
-  it('follows the spent coin when an earlier output is removed', () => {
-    const state = after(start, { type: 'spend', index: 1 }, { type: 'output/remove', index: 0 });
-
-    expect(state.outputs).toHaveLength(1);
-    expect(state.spent).toBe(0);
-    expect(state.outputs[0].lock).toBe(payTo(GABIJA));
-  });
-
-
-  it('moves to the first output when the spent one is removed, and never removes the last', () => {
-    const state = after(start, { type: 'spend', index: 1 }, { type: 'output/remove', index: 1 });
-
-    expect(state.spent).toBe(0);
-    expect(reduce(state, { type: 'output/remove', index: 0 })).toBe(state);
+    expect(state.output).toEqual({ amount: '0.7', lock: payTo(GABIJA) });
+    expect(buildModel(state).a.output).toMatchObject({ index: 0, amount: { value: 70_000_000 }, lock: { kind: 'p2pkh' } });
+    expect(reduce(start, { type: 'output/add' })).toBe(start);
+    expect(reduce(start, { type: 'spend', index: 1 })).toBe(start);
   });
 
 
   it('changes the id of A, and with it every signature of B, when an amount in A changes', () => {
     const before = buildModel(start);
-    const model = buildModel(after(start, { type: 'output/amount', index: 1, text: '0.31' }));
+    const model = buildModel(after(start, { type: 'output/amount', text: '0.51' }));
 
     expect(model.a.id).not.toBe(before.a.id);
     expect(model.b.unlock.items[0].hex).not.toBe(before.b.unlock.items[0].hex);
@@ -1307,9 +1261,9 @@ describe('signatures kept, and what cannot be read', () => {
 
   it.each([
     [{ type: 'unlock', text: 'OP_NOPE' }, 'unlock', 'unknown-word'],
-    [{ type: 'output/lock', index: 0, text: `<sig:${JONAS}> OP_DROP` }, 'lock', 'signature-outside-unlock'],
+    [{ type: 'output/lock', text: `<sig:${JONAS}> OP_DROP` }, 'lock', 'signature-outside-unlock'],
     [{ type: 'unlock', text: '<redeemScript>' }, 'unlock', 'no-redeem-script'],
-    [{ type: 'output/amount', index: 1, text: '' }, 'output-amount', 'amount-empty'],
+    [{ type: 'output/amount', text: '' }, 'output-amount', 'amount-empty'],
     [{ type: 'payment/amount', index: 0, text: 'daug' }, 'payment-amount', 'amount-unreadable'],
     [{ type: 'lock-time', text: '-1' }, 'lock-time', 'whole-unreadable'],
     [{ type: 'height', text: '600000000' }, 'height', 'whole-too-large'],

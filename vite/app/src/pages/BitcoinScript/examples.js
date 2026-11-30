@@ -2,9 +2,9 @@
 //  [*] BitcoinScript — the scenes
 //
 //  What the playground can be set to with one press. A scene
-//  is a whole state — the key pairs it needs, the outputs of
-//  transaction A, the one B spends, B's scripts and payments
-//  — with a word or two for its button and one or two
+//  is a whole state — the key pairs it needs, the one output
+//  of transaction A, B's scripts and payments — with a word
+//  or two for its button and one or two
 //  sentences on what it shows. Each comes already opened by
 //  the right unlocking script, so it can be played at once;
 //  emptying the unlocking script turns any of them into a
@@ -47,12 +47,9 @@
 //  the two kinds of payment in flight, each with its three
 //  ways out. Every one of these scripts stands behind its
 //  hash, as a witness script, and what opens it travels in
-//  the witness; the other side's share is a plain payment to
-//  a witness key hash. Transaction A is the commitment
-//  transaction of Jonas, with its outputs in the order the
-//  specification puts them in. The page has one witness
-//  script at a time, so in a scene about a payment the
-//  holder's own share shows only the hash it is locked to.
+//  the witness. Transaction A stands for the commitment
+//  transaction of Jonas; of its outputs it shows the one the
+//  scene spends.
 //
 //  The swaps are contracts that exist: the one the Decred
 //  project's atomicswap tool writes — the same script on
@@ -89,7 +86,6 @@
 //    EXAMPLES     — the scenes, in order (exported)
 //    FIRST_EXAMPLE — the scene the page opens on (exported)
 //    scene        — a whole state from the parts that differ
-//    hashedLock   — the lock to a script's hash, written out
 //    hashOf       — a text's hash, as a script writes it
 //    madeFrom     — how such a hash was made, for the shelf
 //    named        — bytes with a name, for the shelf
@@ -99,8 +95,7 @@ import { GENESIS_HEADER, SHA1_COLLISION } from './chaindata';
 import { FIRST_NAMES, KEY_COLOURS } from './constants';
 import { textToHex } from './engine/bytes';
 import { hash160, hash256, sha256Hex } from './engine/hashes';
-import { keyFrom, seedKey } from './engine/keys';
-import { parseScript, resolveScript, serializeScript } from './engine/script';
+import { seedKey } from './engine/keys';
 import { payTo } from './model';
 import { quote } from './narration';
 
@@ -120,7 +115,7 @@ const STARTING_KEYS = [...FIRST_NAMES, 'Atšaukimas'].map((name, index) => ({ id
 // well past the year 2024 with transaction A deep inside it,
 // keys that sign afresh, a coin nobody has spent
 const DEFAULTS = {
-  chain: 'btc', data: [], spent: 0, unlock: '', witness: '', redeem: '', witnessScript: '', leaves: ['', ''], lockTime: '0', sequence: '', height: '850000', mined: '800000', frozen: null, coinSpent: false,
+  chain: 'btc', data: [], unlock: '', witness: '', redeem: '', witnessScript: '', leaves: ['', ''], lockTime: '0', sequence: '', height: '850000', mined: '800000', frozen: null, coinSpent: false,
 };
 
 // The lock with two ways through
@@ -263,7 +258,7 @@ export const EXAMPLES = [
     about: 'Užraktas, kuris nieko neklausia: monetą pasiima bet kas, kas pirmas paskelbia transakciją, o atrakinimo skriptas lieka tuščias. Seniems mazgams taip atrodo ir SegWit išvestys.',
     state: scene({
       keys: [SIMONA],
-      outputs: [['0.01', '1']],
+      output: ['0.01', '1'],
       payments: [['0.0099', SIMONA]],
     }),
   },
@@ -274,7 +269,7 @@ export const EXAMPLES = [
     about: 'Monetą atrakina du skaičiai, kurių suma lygi 5 — jokių raktų. Užraktas juos sudeda ir palygina.',
     state: scene({
       keys: [SIMONA],
-      outputs: [['0.1', 'OP_ADD 5 OP_EQUAL']],
+      output: ['0.1', 'OP_ADD 5 OP_EQUAL'],
       unlock: '2 3',
       payments: [['0.0999', SIMONA]],
     }),
@@ -287,7 +282,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [GABIJA],
       data: [madeFrom('SHA-256', sha256Hex, 'satoshi')],
-      outputs: [['0.5', `OP_SHA256 ${hashOf(sha256Hex, 'satoshi')} OP_EQUAL`]],
+      output: ['0.5', `OP_SHA256 ${hashOf(sha256Hex, 'satoshi')} OP_EQUAL`],
       unlock: '"satoshi"',
       payments: [['0.4999', GABIJA]],
     }),
@@ -300,7 +295,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [ROKAS],
       data: [named(GENESIS_HEADER, 'bloko Nr. 0 antraštė'), [`0x${hash256(GENESIS_HEADER)}`, { algorithm: 'HASH256', source: 'bloko Nr. 0 antraštė' }]],
-      outputs: [['1', `OP_HASH256 0x${hash256(GENESIS_HEADER)} OP_EQUAL`]],
+      output: ['1', `OP_HASH256 0x${hash256(GENESIS_HEADER)} OP_EQUAL`],
       unlock: `0x${GENESIS_HEADER}`,
       payments: [['0.9999', ROKAS]],
       height: '212032',
@@ -315,7 +310,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [GABIJA],
       data: [named(SHA1_COLLISION[0], 'pirmas PDF'), named(SHA1_COLLISION[1], 'antras PDF')],
-      outputs: [['2.48', 'OP_HASH160 <scriptHash> OP_EQUAL']],
+      output: ['2.48', 'OP_HASH160 <scriptHash> OP_EQUAL'],
       redeem: COLLISION_BOUNTY,
       unlock: `0x${SHA1_COLLISION[0]} 0x${SHA1_COLLISION[1]} <redeemScript>`,
       payments: [['2.4799', GABIJA]],
@@ -330,7 +325,7 @@ export const EXAMPLES = [
     about: 'Užrakte — viešasis raktas, atrakina jo savininko parašas. Taip atrodė pirmosios Bitcoin transakcijos 2009 metais, tik raktai tada buvo nesuglaudinti — 65 baitų.',
     state: scene({
       keys: [JONAS, GABIJA],
-      outputs: [['0.5', `<pubkey:${JONAS}> OP_CHECKSIG`]],
+      output: ['0.5', `<pubkey:${JONAS}> OP_CHECKSIG`],
       unlock: `<sig:${JONAS}>`,
       payments: [['0.4999', GABIJA]],
     }),
@@ -342,7 +337,7 @@ export const EXAMPLES = [
     about: 'Įprasčiausias užraktas: viešojo rakto maiša, tai yra adresas. Atrakina viešasis raktas, atitinkantis maišą, ir jo parašas.',
     state: scene({
       keys: [JONAS, GABIJA],
-      outputs: [['0.5', payTo(JONAS)], ['0.3', payTo(GABIJA)]],
+      output: ['0.5', payTo(JONAS)],
       unlock: `<sig:${JONAS}> <pubkey:${JONAS}>`,
       payments: [['0.4999', GABIJA]],
     }),
@@ -354,7 +349,7 @@ export const EXAMPLES = [
     about: 'Bendra sąskaita: reikia dviejų parašų iš trijų, ta pačia eile kaip raktai užrakte. Nulis pradžioje — sena Bitcoin klaida.',
     state: scene({
       keys: [JONAS, GABIJA, ROKAS, SIMONA],
-      outputs: [['0.5', `2 <pubkey:${JONAS}> <pubkey:${GABIJA}> <pubkey:${ROKAS}> 3 OP_CHECKMULTISIG`]],
+      output: ['0.5', `2 <pubkey:${JONAS}> <pubkey:${GABIJA}> <pubkey:${ROKAS}> 3 OP_CHECKMULTISIG`],
       unlock: `0 <sig:${JONAS}> <sig:${ROKAS}>`,
       payments: [['0.4999', SIMONA]],
     }),
@@ -366,7 +361,7 @@ export const EXAMPLES = [
     about: 'Užrakte tik skripto maiša. Patį skriptą parodo tas, kas monetą išleidžia — mazgas patikrina maišą, o tada įvykdo ir jį.',
     state: scene({
       keys: [JONAS, GABIJA, ROKAS],
-      outputs: [['0.5', 'OP_HASH160 <scriptHash> OP_EQUAL']],
+      output: ['0.5', 'OP_HASH160 <scriptHash> OP_EQUAL'],
       redeem: `2 <pubkey:${JONAS}> <pubkey:${GABIJA}> 2 OP_CHECKMULTISIG`,
       unlock: `0 <sig:${JONAS}> <sig:${GABIJA}> <redeemScript>`,
       payments: [['0.4999', ROKAS]],
@@ -379,7 +374,7 @@ export const EXAMPLES = [
     about: 'Užraktas su šakomis: vienu keliu atrakina parašas, kitu — išspręstas uždavinys. Šaką renkasi steko viršus.',
     state: scene({
       keys: [GABIJA],
-      outputs: [['0.5', TWO_WAYS]],
+      output: ['0.5', TWO_WAYS],
       unlock: `<sig:${GABIJA}> 1`,
       payments: [['0.4999', GABIJA]],
     }),
@@ -391,7 +386,7 @@ export const EXAMPLES = [
     about: 'Svetimą monetą bandoma išleisti savo raktu ir savo parašu. Parašas tikras, tik raktas ne tas — žiūrėk, kur mazgas sustoja.',
     state: scene({
       keys: [JONAS, ROKAS],
-      outputs: [['0.5', payTo(JONAS)]],
+      output: ['0.5', payTo(JONAS)],
       unlock: `<sig:${ROKAS}> <pubkey:${ROKAS}>`,
       payments: [['0.4999', ROKAS]],
     }),
@@ -403,7 +398,7 @@ export const EXAMPLES = [
     about: 'OP_RETURN užrakto neatrakina niekas ir niekada. Tokia išvestis skirta duomenims įrašyti, o suma joje prarasta visiems laikams.',
     state: scene({
       keys: [GABIJA],
-      outputs: [['0.001', 'OP_RETURN "VU KNF"']],
+      output: ['0.001', 'OP_RETURN "VU KNF"'],
       unlock: '1',
       payments: [['0.0009', GABIJA]],
     }),
@@ -415,7 +410,7 @@ export const EXAMPLES = [
     about: 'Moneta užšaldyta iki 840000 bloko: transakcijos B nLockTime turi būti bent toks, o grandinė — jau tiek užaugusi.',
     state: scene({
       keys: [JONAS],
-      outputs: [['0.5', `840000 OP_CHECKLOCKTIMEVERIFY OP_DROP ${payTo(JONAS)}`]],
+      output: ['0.5', `840000 OP_CHECKLOCKTIMEVERIFY OP_DROP ${payTo(JONAS)}`],
       unlock: `<sig:${JONAS}> <pubkey:${JONAS}>`,
       payments: [['0.4999', JONAS]],
       lockTime: '840000',
@@ -428,7 +423,7 @@ export const EXAMPLES = [
     about: 'Moneta užšaldyta ne iki kurio nors bloko, o tam tikram laikui nuo jos pačios patekimo į grandinę: įvesties nSequence turi būti bent 144, o moneta — bent tiek blokų senumo.',
     state: scene({
       keys: [JONAS],
-      outputs: [['0.5', `144 OP_CHECKSEQUENCEVERIFY OP_DROP ${payTo(JONAS)}`]],
+      output: ['0.5', `144 OP_CHECKSEQUENCEVERIFY OP_DROP ${payTo(JONAS)}`],
       unlock: `<sig:${JONAS}> <pubkey:${JONAS}>`,
       payments: [['0.4999', JONAS]],
       sequence: '144',
@@ -442,7 +437,7 @@ export const EXAMPLES = [
     about: 'Jonas savo monetą gali išleisti bet kada. Jei ji nepajuda 52560 blokų — maždaug metus, — ją gali pasiimti Gabija. Kol Jonas monetą kartkartėmis perkelia, laikas skaičiuojamas iš naujo.',
     state: scene({
       keys: [JONAS, GABIJA],
-      outputs: [['0.5', INHERITANCE]],
+      output: ['0.5', INHERITANCE],
       unlock: `<sig:${GABIJA}> 0`,
       payments: [['0.4999', GABIJA]],
       sequence: '52560',
@@ -456,7 +451,7 @@ export const EXAMPLES = [
     about: 'Tas pats mokėjimas rakto maišai, tik užrakte liko vien maiša, o parašas ir viešasis raktas iškelti į witness — atskirą transakcijos dalį. Įprastą P2PKH skriptą mazgas sudaro pats.',
     state: scene({
       keys: [JONAS, GABIJA],
-      outputs: [['0.5', `0 <pubkeyhash:${JONAS}>`]],
+      output: ['0.5', `0 <pubkeyhash:${JONAS}>`],
       witness: `<sig:${JONAS}> <pubkey:${JONAS}>`,
       payments: [['0.4999', GABIJA]],
     }),
@@ -468,7 +463,7 @@ export const EXAMPLES = [
     about: 'Užrakte — skripto SHA-256 maiša. Pats skriptas (witness script) keliauja witness gale, o prieš jį — tai, kas jį atrakina. Ta pati sąskaita „2 iš 3“, tik grandinėje matyti vien maiša.',
     state: scene({
       keys: [JONAS, GABIJA, ROKAS, SIMONA],
-      outputs: [['0.5', '0 <witnessHash>']],
+      output: ['0.5', '0 <witnessHash>'],
       witnessScript: TWO_OF_THREE,
       witness: `0 <sig:${JONAS}> <sig:${ROKAS}> <witnessScript>`,
       payments: [['0.4999', SIMONA]],
@@ -481,7 +476,7 @@ export const EXAMPLES = [
     about: 'Witness program, įvyniota į seną P2SH adresą, kad monetą atsiųstų ir SegWit nepažįstanti piniginė. Atrakinimo skripte lieka tik ji pati, o parašas ir raktas keliauja į witness.',
     state: scene({
       keys: [JONAS, GABIJA],
-      outputs: [['0.5', 'OP_HASH160 <scriptHash> OP_EQUAL']],
+      output: ['0.5', 'OP_HASH160 <scriptHash> OP_EQUAL'],
       redeem: `0 <pubkeyhash:${JONAS}>`,
       unlock: '<redeemScript>',
       witness: `<sig:${JONAS}> <pubkey:${JONAS}>`,
@@ -495,7 +490,7 @@ export const EXAMPLES = [
     about: 'Trys sluoksniai: P2SH maiša slepia witness program, o ši — skripto maišą. Mazgas atidaro juos iš eilės — išpirkimo skriptą, tada witness script.',
     state: scene({
       keys: [JONAS, GABIJA, ROKAS, SIMONA],
-      outputs: [['0.5', 'OP_HASH160 <scriptHash> OP_EQUAL']],
+      output: ['0.5', 'OP_HASH160 <scriptHash> OP_EQUAL'],
       redeem: '0 <witnessHash>',
       witnessScript: TWO_OF_THREE,
       unlock: '<redeemScript>',
@@ -510,7 +505,7 @@ export const EXAMPLES = [
     about: 'Užrakte — vienas 32 baitų raktas (output key), witness — vienas Schnorr parašas. Skripto nėra: mazgas tikrina parašą pačiam raktui, ir grandinėje tokia transakcija atrodo kaip bet kuri kita.',
     state: scene({
       keys: [JONAS, GABIJA],
-      outputs: [['0.5', `1 <tapkey:${JONAS}>`]],
+      output: ['0.5', `1 <tapkey:${JONAS}>`],
       witness: `<sig:${JONAS}>`,
       payments: [['0.4999', GABIJA]],
     }),
@@ -523,7 +518,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [JONAS, GABIJA, ROKAS],
       data: [madeFrom('SHA-256', sha256Hex, 'taproot')],
-      outputs: [['0.5', `1 <tapkey:${JONAS}>`]],
+      output: ['0.5', `1 <tapkey:${JONAS}>`],
       leaves: [TAP_GABIJA, TAP_PASSWORD],
       witness: `<sig:${ROKAS}> "taproot" <leafB> <controlB>`,
       payments: [['0.4999', ROKAS]],
@@ -536,7 +531,7 @@ export const EXAMPLES = [
     about: 'Simona šią monetą gali išleisti viena, savo raktu. Be jos — bet kurie du iš trijų: skripte parašai skaičiuojami žodžiu OP_CHECKSIGADD, o tuščias witness elementas reiškia „šis nepasirašo“.',
     state: scene({
       keys: [JONAS, GABIJA, ROKAS, SIMONA],
-      outputs: [['0.5', `1 <tapkey:${SIMONA}>`]],
+      output: ['0.5', `1 <tapkey:${SIMONA}>`],
       leaves: [COUNTED, ''],
       witness: `<sig:${ROKAS}> 0 <sig:${JONAS}> <leafA> <controlA>`,
       payments: [['0.4999', GABIJA]],
@@ -549,7 +544,7 @@ export const EXAMPLES = [
     about: 'Witness program iš versijos 1 ir dviejų baitų. Taisyklių jai nėra, todėl ją išleidžia bet kas, be parašo. Tokį anchor Lightning deda į kanalo transakciją, kad prie jo galėtų prikabinti mokestį.',
     state: scene({
       keys: [SIMONA],
-      outputs: [['0.0000024', '1 0x4e73']],
+      output: ['0.0000024', '1 0x4e73'],
       payments: [['0.000001', SIMONA]],
     }),
   },
@@ -559,9 +554,8 @@ export const EXAMPLES = [
     label: 'to_local',
     about: 'Jono dalis jo paties paskelbtoje kanalo transakcijoje, užrakinta skripto maišai. Atsiimti ją jis gali tik po 144 blokų: įvesties nSequence turi būti 144, o moneta — bent tiek blokų senumo.',
     state: scene({
-      keys: [JONAS, GABIJA, REVOCATION],
-      outputs: [['0.02', `0 <pubkeyhash:${GABIJA}>`], ['0.03', '0 <witnessHash>']],
-      spent: 1,
+      keys: [JONAS, REVOCATION],
+      output: ['0.03', '0 <witnessHash>'],
       witnessScript: TO_LOCAL,
       witness: `<sig:${JONAS}> 0 <witnessScript>`,
       payments: [['0.0299', JONAS]],
@@ -576,8 +570,7 @@ export const EXAMPLES = [
     about: 'Jonas paskelbė seną, jau atšauktą kanalo būseną. Gabija žino atšaukimo raktą ir pasiima jo dalį iškart — kol Jonas dar laukia savo 144 blokų.',
     state: scene({
       keys: [JONAS, GABIJA, REVOCATION],
-      outputs: [['0.02', `0 <pubkeyhash:${GABIJA}>`], ['0.03', '0 <witnessHash>']],
-      spent: 1,
+      output: ['0.03', '0 <witnessHash>'],
       witnessScript: TO_LOCAL,
       witness: `<sig:${REVOCATION}> 1 <witnessScript>`,
       payments: [['0.0299', GABIJA]],
@@ -592,7 +585,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [JONAS, GABIJA, REVOCATION],
       data: [madeFrom('HASH160', hash160, PREIMAGE)],
-      outputs: [['0.001', '0 <witnessHash>'], ['0.02', `0 <pubkeyhash:${GABIJA}>`], ['0.029', hashedLock(TO_LOCAL)]],
+      output: ['0.001', '0 <witnessHash>'],
       witnessScript: HTLC_OFFERED,
       witness: `<sig:${GABIJA}> "${PREIMAGE}" <witnessScript>`,
       payments: [['0.0009', GABIJA]],
@@ -607,7 +600,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [JONAS, GABIJA, REVOCATION],
       data: [madeFrom('HASH160', hash160, PREIMAGE)],
-      outputs: [['0.001', '0 <witnessHash>'], ['0.02', `0 <pubkeyhash:${GABIJA}>`], ['0.029', hashedLock(TO_LOCAL)]],
+      output: ['0.001', '0 <witnessHash>'],
       witnessScript: HTLC_RECEIVED,
       witness: `<sig:${GABIJA}> 0 <witnessScript>`,
       payments: [['0.0009', GABIJA]],
@@ -625,7 +618,7 @@ export const EXAMPLES = [
       chain: 'ltc',
       keys: [JONAS, GABIJA],
       data: [madeFrom('SHA-256', sha256Hex, SWAP_SECRET)],
-      outputs: [['1', 'OP_HASH160 <scriptHash> OP_EQUAL']],
+      output: ['1', 'OP_HASH160 <scriptHash> OP_EQUAL'],
       redeem: SWAP_LTC,
       unlock: `<sig:${JONAS}> <pubkey:${JONAS}> "${SWAP_SECRET}" 1 <redeemScript>`,
       payments: [['0.9999', JONAS]],
@@ -641,7 +634,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [JONAS, GABIJA],
       data: [madeFrom('SHA-256', sha256Hex, SWAP_SECRET)],
-      outputs: [['0.001', 'OP_HASH160 <scriptHash> OP_EQUAL']],
+      output: ['0.001', 'OP_HASH160 <scriptHash> OP_EQUAL'],
       redeem: SWAP_BTC,
       unlock: `<sig:${GABIJA}> <pubkey:${GABIJA}> "${SWAP_SECRET}" 1 <redeemScript>`,
       payments: [['0.0009', GABIJA]],
@@ -656,7 +649,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [JONAS, GABIJA],
       data: [madeFrom('SHA-256', sha256Hex, SWAP_SECRET)],
-      outputs: [['0.001', 'OP_HASH160 <scriptHash> OP_EQUAL']],
+      output: ['0.001', 'OP_HASH160 <scriptHash> OP_EQUAL'],
       redeem: SWAP_BTC,
       unlock: `<sig:${JONAS}> <pubkey:${JONAS}> 0 <redeemScript>`,
       payments: [['0.0009', JONAS]],
@@ -673,7 +666,7 @@ export const EXAMPLES = [
     state: scene({
       keys: [JONAS, SIMONA],
       data: [madeFrom('HASH160', hash160, PREIMAGE)],
-      outputs: [['0.002', 'OP_HASH160 <scriptHash> OP_EQUAL']],
+      output: ['0.002', 'OP_HASH160 <scriptHash> OP_EQUAL'],
       redeem: SUBMARINE,
       unlock: `<sig:${SIMONA}> "${PREIMAGE}" <redeemScript>`,
       payments: [['0.0019', SIMONA]],
@@ -712,63 +705,32 @@ export const FIRST_EXAMPLE = EXAMPLES.find((example) => example.id === 'p2pkh');
 // -----------------------------------------------------------
 //
 // A whole state from the parts a scene names: the numbers of
-// the key pairs it uses, A's outputs as amount and lock, B's
+// the key pairs it uses, A's output as amount and lock, B's
 // payments as amount and the number of the key pair that
 // gets it, the pieces of data on the shelf as word, how it
 // was made and, for bytes that are no hash, their name, and
-// whatever else differs from DEFAULTS. Every
-// output, payment and piece of data gets a number of its own
-// after the key pairs', and the state remembers where the
-// numbering stands — the page keeps numbering from there.
+// whatever else differs from DEFAULTS. Every payment and
+// piece of data gets a number of its own after the key
+// pairs', and the state remembers where the numbering
+// stands — the page keeps numbering from there.
 //
 // Used by:
 //   - EXAMPLES (above)
 // -----------------------------------------------------------
 
-function scene({ keys, outputs, payments, data = [], ...rest }) {
+function scene({ keys, output, payments, data = [], ...rest }) {
   const first = STARTING_KEYS.length + 1;
   const numbered = (list, from) => list.map((entry, index) => ({ id: from + index, ...entry }));
+  const [amount, lock] = output;
   return {
     ...DEFAULTS,
     ...rest,
     keys: STARTING_KEYS.filter((key) => keys.includes(key.id)),
-    outputs: numbered(outputs.map(([amount, lock]) => ({ amount, lock })), first),
-    payments: numbered(payments.map(([amount, to]) => ({ amount, to })), first + outputs.length),
-    data: numbered(data.map(([word, made, name = null]) => ({ word, made, name })), first + outputs.length + payments.length),
-    nextId: first + outputs.length + payments.length + data.length,
+    output: { amount, lock },
+    payments: numbered(payments.map(([sum, to]) => ({ amount: sum, to })), first),
+    data: numbered(data.map(([word, made, name = null]) => ({ word, made, name })), first + payments.length),
+    nextId: first + payments.length + data.length,
   };
-}
-
-
-
-
-
-
-
-// -----------------------------------------------------------
-// hashedLock
-// -----------------------------------------------------------
-//
-// The lock that pays to the hash of a script — a witness
-// program of version 0 with the script's SHA-256 — as the
-// words of a script, the hash written out. It is for an
-// output a scene shows but is not about: the page's one
-// witness script belongs to the coin being spent, and this
-// output's script is another. The script's key pairs are the
-// starting ones.
-//
-// Used by:
-//   - EXAMPLES (above) — the holder's own share beside a
-//     Lightning payment
-// -----------------------------------------------------------
-
-function hashedLock(script) {
-  const made = STARTING_KEYS.map((key) => ({ id: key.id, ...keyFrom(key.privateKey) }));
-  const { items } = resolveScript(parseScript(script, made.map((key) => String(key.id))).items, {
-    publicKeys: Object.fromEntries(made.map((key) => [key.id, key.publicKey])),
-    publicKeyHashes: Object.fromEntries(made.map((key) => [key.id, key.publicKeyHash])),
-  });
-  return `0 0x${sha256Hex(serializeScript(items))}`;
 }
 
 

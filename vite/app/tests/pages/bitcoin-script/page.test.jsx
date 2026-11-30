@@ -18,8 +18,8 @@
 //    - key pairs: made, used, looked into, renamed, removed
 //    - data: read from what is typed, offered plain and
 //      hashed, kept on a shelf, refused when it is none
-//    - the two transactions: another coin picked, amounts,
-//      outputs added and removed, who is paid
+//    - the two transactions, each drawn whole: amounts,
+//      B's outputs added and removed, who is paid
 //    - the drawer of further settings: time, a coin already
 //      spent, signatures that go stale, the redeem script
 //    - the scenes and their groups
@@ -174,13 +174,15 @@ describe('the page as it opens', () => {
   });
 
 
-  it('shows transaction A with its two coins, the first one picked', () => {
+  it('shows transaction A whole: inputs from earlier transactions, and its one output with the lock it is under', () => {
     open();
+    const a = cardOf('A');
 
-    expect(within(cardOf('A')).getAllByRole('radio').map((coin) => [coin.getAttribute('aria-label'), coin.checked])).toEqual([
-      ['Išvestis #0: 0.5 BTC, adresas „Jonas“ (P2PKH)', true],
-      ['Išvestis #1: 0.3 BTC, adresas „Gabija“ (P2PKH)', false],
-    ]);
+    expect(within(a).getByText('Monetos iš ankstesnių transakcijų')).toBeInTheDocument();
+    expect(within(a).getByRole('button', { name: 'Transakcijos A išvesties suma: 0.5 BTC' })).toBeInTheDocument();
+    expect(within(a).getByText('adresas „Jonas“ (P2PKH)')).toBeInTheDocument();
+    expect(within(a).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(a).queryByRole('button', { name: /Pridėti/ })).not.toBeInTheDocument();
   });
 
 
@@ -188,6 +190,7 @@ describe('the page as it opens', () => {
     open();
     const b = cardOf('B');
 
+    expect(within(b).getByText('iš transakcijos A')).toBeInTheDocument();
     expect(within(within(b).getByRole('list', { name: 'Transakcijos B išvestys' })).getAllByRole('listitem')).toHaveLength(1);
     expect(within(b).getByRole('button', { name: 'Transakcijos B išvesties #0 suma: 0.4999 BTC' })).toBeInTheDocument();
     expect(within(b).getByRole('combobox', { name: 'Transakcijos B išvesties #0 gavėjas' })).toHaveDisplayValue('Gabija');
@@ -231,7 +234,7 @@ describe('the page as it opens', () => {
   it('draws an accepted transaction as a coin gone from A and a new coin made by B', () => {
     open();
 
-    expect(coinsOf('A')).toEqual(['spent', 'unspent']);
+    expect(coinsOf('A')).toEqual(['spent']);
     expect(coinsOf('B')).toEqual(['spent', 'unspent']);
   });
 
@@ -316,7 +319,7 @@ describe("the node's check", () => {
     open();
     fireEvent.click(press('Rodyti žingsniais'));
 
-    expect(coinsOf('A')).toEqual(['unspent', 'unspent']);
+    expect(coinsOf('A')).toEqual(['unspent']);
     expect(coinsOf('B')).toEqual(['unspent', 'future']);
   });
 
@@ -494,7 +497,7 @@ describe('building a script', () => {
 
     expect(wordsOf(LOCK)).toEqual([]);
     expect(screen.queryByRole('button', { name: `Išvalyti: ${LOCK}` })).not.toBeInTheDocument();
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 0.5 BTC, be užrakto');
+    expect(within(cardOf('A')).getByText('be užrakto')).toBeInTheDocument();
   });
 
 
@@ -674,7 +677,7 @@ describe('key pairs', () => {
 
     await user.click(press(`Išvalyti: ${LOCK}`));
     for (const word of ['OP_DUP', 'OP_HASH160', 'rakto maiša „Eglė“', 'OP_EQUALVERIFY', 'OP_CHECKSIG']) await user.click(offered(word));
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 0.5 BTC, adresas „Eglė“ (P2PKH)');
+    expect(within(cardOf('A')).getByText('adresas „Eglė“ (P2PKH)')).toBeInTheDocument();
     expect(said()).toContain('Transakcija B atmesta');
 
     await user.click(press(`Išvalyti: ${UNLOCK}`));
@@ -715,7 +718,7 @@ describe('key pairs', () => {
 
     expect(press('Raktų pora „Petras“')).toBeInTheDocument();
     expect(wordsOf(UNLOCK)).toEqual(['parašas „Petras“', 'viešasis raktas „Petras“']);
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 0.5 BTC, adresas „Petras“ (P2PKH)');
+    expect(within(cardOf('A')).getByText('adresas „Petras“ (P2PKH)')).toBeInTheDocument();
     expect(stack()).toEqual(['1 (TRUE)']);
     expect(said()).toContain('Transakcija B priimta');
   });
@@ -742,7 +745,7 @@ describe('key pairs', () => {
 
     expect(said()).toContain('Transakcija dar nebaigta');
     expect(said()).toContain('Atrakinimo skriptas. Šios detalės raktų poros nebėra — ji pašalinta.');
-    expect(said()).toContain('Užrakto skriptas (transakcijos A išvestis #0). Šios detalės raktų poros nebėra — ji pašalinta.');
+    expect(said()).toContain('Užrakto skriptas. Šios detalės raktų poros nebėra — ji pašalinta.');
     expect(screen.getByText('dar nebaigta')).toBeInTheDocument();
     expect(press('Rodyti žingsniais')).toBeDisabled();
     expect(stack()).toEqual(['tuščias']);
@@ -883,11 +886,11 @@ describe('data', () => {
 
 describe('the two transactions', () => {
 
-  it('shows the lock of the coin that is picked, and lets the node say that coin holds too little', async () => {
+  it('lets the node say when the coin of A holds less than B hands out', async () => {
     const { user } = open();
-    await user.click(within(cardOf('A')).getByRole('radio', { name: 'Išvestis #1: 0.3 BTC, adresas „Gabija“ (P2PKH)' }));
+    await user.click(press('Transakcijos A išvesties suma: 0.5 BTC'));
+    await retype(user, screen.getByRole('textbox', { name: 'Transakcijos A išvesties suma' }), '0.3{Enter}');
 
-    expect(wordsOf(LOCK)).toEqual(['OP_DUP', 'OP_HASH160', 'rakto maiša „Gabija“', 'OP_EQUALVERIFY', 'OP_CHECKSIG']);
     expect(within(cardOf('B')).getByText('trūksta 0.1999 BTC')).toBeInTheDocument();
     expect(said()).toContain('Mazgas sustojo ties klausimu „Ar išdalijama ne daugiau, nei yra?“');
     expect(said()).toContain('Išvestys išdalija daugiau, nei verta moneta. Pinigų iš nieko sukurti negalima.');
@@ -908,12 +911,12 @@ describe('the two transactions', () => {
   });
 
 
-  it('changes the amount of the picked coin of A the same way', async () => {
+  it('changes the amount of the coin of A the same way', async () => {
     const { user } = open();
-    await user.click(press('Išvesties #0 suma: 0.5 BTC'));
-    await retype(user, screen.getByRole('textbox', { name: 'Išvesties #0 suma' }), '0,75{Enter}');
+    await user.click(press('Transakcijos A išvesties suma: 0.5 BTC'));
+    await retype(user, screen.getByRole('textbox', { name: 'Transakcijos A išvesties suma' }), '0,75{Enter}');
 
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 0.75 BTC, adresas „Jonas“ (P2PKH)');
+    expect(press('Transakcijos A išvesties suma: 0.75 BTC')).toBeInTheDocument();
     expect(within(cardOf('B')).getByText('kasėjui 0.2501 BTC')).toBeInTheDocument();
     expect(said()).toContain('Transakcija B priimta');
   });
@@ -930,24 +933,6 @@ describe('the two transactions', () => {
     expect(screen.getByText('dar nebaigta')).toBeInTheDocument();
     expect(press('Rodyti žingsniais')).toBeDisabled();
     expect(within(cardOf('B')).queryByText(/kasėjui|trūksta/)).not.toBeInTheDocument();
-  });
-
-
-  it('adds coins to transaction A up to four, and removes the picked one', async () => {
-    const { user } = open();
-    await user.click(press('Pridėti transakcijos A išvestį'));
-    await user.click(press('Pridėti transakcijos A išvestį'));
-
-    expect(within(cardOf('A')).getAllByRole('radio')).toHaveLength(LIMITS.OUTPUTS);
-    expect(within(cardOf('A')).getAllByRole('radio')[2]).toHaveAccessibleName('Išvestis #2: 0.1 BTC, adresas „Jonas“ (P2PKH)');
-    expect(screen.queryByRole('button', { name: 'Pridėti transakcijos A išvestį' })).not.toBeInTheDocument();
-
-    await user.click(press('Pašalinti išvestį #0'));
-    expect(within(cardOf('A')).getAllByRole('radio').map((coin) => [coin.getAttribute('aria-label'), coin.checked])).toEqual([
-      ['Išvestis #0: 0.3 BTC, adresas „Gabija“ (P2PKH)', true],
-      ['Išvestis #1: 0.1 BTC, adresas „Jonas“ (P2PKH)', false],
-      ['Išvestis #2: 0.1 BTC, adresas „Jonas“ (P2PKH)', false],
-    ]);
   });
 
 
@@ -1202,7 +1187,7 @@ describe('the scenes', () => {
     await user.click(sceneButton('OP_RETURN'));
 
     expect(said()).toContain('OP_RETURN visada žlugdo skriptą: ši moneta neišleidžiama niekuo.');
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 0.001 BTC, duomenys, neišleidžiama (OP_RETURN)');
+    expect(within(cardOf('A')).getByText('duomenys, neišleidžiama (OP_RETURN)')).toBeInTheDocument();
   });
 
 
@@ -1239,10 +1224,8 @@ describe('Lightning and the swaps', () => {
     expect(screen.getByLabelText('Įvesties nSequence')).toHaveValue('144');
     expect(screen.getByLabelText('Įvesties nSequence')).toHaveAccessibleDescription('moneta turi būti 144 blokų senumo');
     expect(screen.getByLabelText('Transakcijos A blokas')).toHaveAccessibleDescription('moneta turi 201 patvirtinimą');
-    expect(within(cardOf('A')).getAllByRole('radio').map((coin) => [coin.getAttribute('aria-label'), coin.checked])).toEqual([
-      ['Išvestis #0: 0.02 BTC, SegWit adresas „Gabija“ (P2WPKH)', false],
-      ['Išvestis #1: 0.03 BTC, witness script maiša (P2WSH)', true],
-    ]);
+    expect(press('Transakcijos A išvesties suma: 0.03 BTC')).toBeInTheDocument();
+    expect(within(cardOf('A')).getByText('witness script maiša (P2WSH)')).toBeInTheDocument();
   });
 
 
@@ -1308,11 +1291,8 @@ describe('Lightning and the swaps', () => {
     expect(wordsOf(WITNESS)).toEqual(['parašas „Gabija“', '„lightning mo…žodis“ (32 B)', 'witness script']);
     expect(wordsOf(WITNESS_SCRIPT)).toContain('HASH160 maiša („lightning mo…žodis“)');
     expect(wordsOf(WITNESS_SCRIPT)).toHaveLength(26);
-    expect(within(cardOf('A')).getAllByRole('radio').map((coin) => coin.getAttribute('aria-label'))).toEqual([
-      'Išvestis #0: 0.001 BTC, witness script maiša (P2WSH)',
-      'Išvestis #1: 0.02 BTC, SegWit adresas „Gabija“ (P2WPKH)',
-      'Išvestis #2: 0.029 BTC, witness script maiša (P2WSH)',
-    ]);
+    expect(press('Transakcijos A išvesties suma: 0.001 BTC')).toBeInTheDocument();
+    expect(within(cardOf('A')).getByText('witness script maiša (P2WSH)')).toBeInTheDocument();
     expect(said()).toContain('Transakcija B priimta');
   });
 
@@ -1331,7 +1311,8 @@ describe('Lightning and the swaps', () => {
     const { user } = open();
     await loadScene(user, 'Mainas LTC');
 
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 1 LTC, skripto maiša (P2SH)');
+    expect(press('Transakcijos A išvesties suma: 1 LTC')).toBeInTheDocument();
+    expect(within(cardOf('A')).getByText('skripto maiša (P2SH)')).toBeInTheDocument();
     expect(press('Transakcijos B išvesties #0 suma: 0.9999 LTC')).toBeInTheDocument();
     expect(within(cardOf('B')).getByText('kasėjui 0.0001 LTC')).toBeInTheDocument();
     expect([...cardOf('A').querySelectorAll('[data-chain]'), ...cardOf('B').querySelectorAll('[data-chain]')].map((coin) => coin.dataset.chain)).toEqual(['ltc', 'ltc', 'ltc']);
@@ -1401,7 +1382,7 @@ describe('SegWit and Taproot', () => {
     expect(wordsOf(IMPLIED)).toEqual(P2PKH_LOCK);
     expect(screen.getByText('transakcijos B įvestis, šalia skripto')).toBeInTheDocument();
     expect(screen.getByText('P2PKH skriptas, kurį mazgas sudaro pats iš rakto maišos')).toBeInTheDocument();
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 0.5 BTC, SegWit adresas „Jonas“ (P2WPKH)');
+    expect(within(cardOf('A')).getByText('SegWit adresas „Jonas“ (P2WPKH)')).toBeInTheDocument();
     expect(said()).toContain('Transakcija B priimta');
   });
 
@@ -1519,7 +1500,7 @@ describe('SegWit and Taproot', () => {
     expect(headings()).toEqual([WITNESS, LOCK]);
     expect(wordsOf(WITNESS)).toEqual(['parašas „Jonas“']);
     expect(wordsOf(LOCK)).toEqual(['1', 'output key „Jonas“']);
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 0.5 BTC, Taproot output key „Jonas“ (P2TR)');
+    expect(within(cardOf('A')).getByText('Taproot output key „Jonas“ (P2TR)')).toBeInTheDocument();
 
     await user.click(tileOf(WITNESS, 'parašas „Jonas“'));
     expect(said()).toContain('Taproot: atrakinama raktu');
@@ -1631,7 +1612,8 @@ describe('SegWit and Taproot', () => {
     expect(headings()).toEqual([WITNESS, LOCK]);
     expect(within(rowOf(WITNESS)).getByText('Tempk detales čia')).toBeInTheDocument();
     expect(wordsOf(LOCK)).toEqual(['1', '0x4e73']);
-    expect(within(cardOf('A')).getAllByRole('radio')[0]).toHaveAccessibleName('Išvestis #0: 0.0000024 BTC, anchor, išleidžia bet kas (P2A)');
+    expect(press('Transakcijos A išvesties suma: 0.0000024 BTC')).toBeInTheDocument();
+    expect(within(cardOf('A')).getByText('anchor, išleidžia bet kas (P2A)')).toBeInTheDocument();
     expect(said()).toContain('Transakcija B priimta');
 
     await user.click(press('Žingsnis atgal'));

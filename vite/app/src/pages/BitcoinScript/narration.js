@@ -634,13 +634,13 @@ export function problemText(problem) {
 
 export function whereText(problem) {
   switch (problem.where) {
-    case 'lock': return `Užrakto skriptas (transakcijos A išvestis #${problem.index})`;
+    case 'lock': return 'Užrakto skriptas';
     case 'unlock': return 'Atrakinimo skriptas';
     case 'redeem': return 'Išpirkimo skriptas';
     case 'witness': return 'Witness';
     case 'witness-script': return 'Witness script';
     case 'leaf': return `Tapscript ${'AB'[problem.index]}`;
-    case 'output-amount': return `Transakcijos A išvesties #${problem.index} suma`;
+    case 'output-amount': return 'Transakcijos A išvesties suma';
     case 'payment-amount': return `Transakcijos B išvesties #${problem.index} suma`;
     case 'payment-key': return `Transakcijos B išvestis #${problem.index}`;
     case 'lock-time': return 'nLockTime';

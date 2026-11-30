@@ -3,9 +3,9 @@
 //
 //  The playground's state is only what a student can make or
 //  press: the key pairs — a name, a colour and a private key
-//  each — the pieces of data put on the shelf, the outputs of
-//  transaction A — an amount and a locking script each —
-//  which of them transaction B spends, B's unlocking script
+//  each — the pieces of data put on the shelf, the one output
+//  of transaction A — an amount and a locking script — which
+//  transaction B spends, B's unlocking script
 //  and the witness of its input, the scripts a lock may only
 //  hold the hash of — a redeem script, a witness script — and
 //  the two scripts a Taproot key may hide, B's own outputs as
@@ -546,19 +546,17 @@ export function buildModel(state) {
   }
   const { tree, redeemHex, witnessHex } = behind;
 
-  // Transaction A: its outputs, its bytes, its id
-  const outputs = state.outputs.map((output, index) => {
-    const script = fill(output.lock, read(output.lock), known);
-    return { id: output.id, index, amount: readAmount(output.amount, chain.coins), script, lock: describeLock(script.hex) };
-  });
+  // Transaction A: its one output — the coin B spends — its
+  // bytes, its id
+  const coinScript = fill(state.output.lock, read(state.output.lock), known);
+  const coin = { index: 0, amount: readAmount(state.output.amount, chain.coins), script: coinScript, lock: describeLock(coinScript.hex) };
   const a = {
     version: 2,
     inputs: [{ txid: PREVIOUS_ID, vout: 0, script: '', sequence: FINAL_SEQUENCE }],
-    outputs: outputs.map((output) => ({ value: output.amount.value ?? 0, script: output.script.hex })),
+    outputs: [{ value: coin.amount.value ?? 0, script: coin.script.hex }],
     lockTime: 0,
   };
   const aId = transactionId(a);
-  const coin = outputs[state.spent];
   const coins = [{ value: coin.amount.value ?? 0, script: coin.script.hex }];
 
   // Transaction B without what unlocks the coin — what is signed
@@ -599,7 +597,7 @@ export function buildModel(state) {
 
   // The proofs of the tree's scripts, for the key pair whose
   // Taproot key the lock holds
-  const owner = read(state.outputs[state.spent].lock).items.find((item) => item.ref?.what === 'tapkey')?.ref.who ?? null;
+  const owner = read(state.output.lock).items.find((item) => item.ref?.what === 'tapkey')?.ref.who ?? null;
   const controls = behind.leafHexes.map((hex) => (hex === null || owner === null ? null : controlBlockOf(keyOf(owner).xOnlyKey, tree, tree.indexOf(hex))));
 
   // Every place B asks for a signature, the unlocking script's
@@ -674,7 +672,7 @@ export function buildModel(state) {
   // called that, whatever else they match
   const lexicon = { keys: new Map(keys.map((key) => [String(key.id), key])), values: new Map() };
   const spelled = [
-    ...outputs.flatMap((output) => output.script.items),
+    ...coin.script.items,
     ...unlock.items,
     ...witness.items,
     ...behind.redeem.items,
@@ -711,10 +709,8 @@ export function buildModel(state) {
   for (const signed of signatures) lexicon.values.set(signed.signature, { what: 'sig', who: signed.who, stale: signed.stale });
 
   const problems = [
-    ...outputs.flatMap((output) => [
-      ...(output.amount.problem ? [{ where: 'output-amount', index: output.index, code: output.amount.problem, chain: chain.key }] : []),
-      ...output.script.problems.map((problem) => ({ where: 'lock', index: output.index, ...problem })),
-    ]),
+    ...(coin.amount.problem ? [{ where: 'output-amount', code: coin.amount.problem, chain: chain.key }] : []),
+    ...coin.script.problems.map((problem) => ({ where: 'lock', ...problem })),
     ...unlock.problems.map((problem) => ({ where: 'unlock', ...problem })),
     ...witness.problems.map((problem) => ({ where: 'witness', ...problem })),
     ...behind.redeem.problems.map((problem) => ({ where: 'redeem', ...problem })),
@@ -743,7 +739,7 @@ export function buildModel(state) {
   return {
     chain,
     keys,
-    a: { id: aId, hex: serializeTransaction(a), outputs },
+    a: { id: aId, hex: serializeTransaction(a), output: coin },
     b: {
       id: transactionId(b),
       witnessId: witnessId(b),
@@ -803,10 +799,9 @@ export function buildModel(state) {
 // reads as a problem.
 //
 // A piece of data is kept once, and the shelf holds only so
-// many — the oldest makes room. A transaction keeps at least
-// one output and at most a few (LIMITS); the output B spends
-// follows its coin when an earlier output is removed, and
-// moves to the first one when its own coin goes. Freezing
+// many — the oldest makes room. Transaction A has its one
+// output, the coin B spends; B keeps at least one output and
+// at most a few (LIMITS). Freezing
 // keeps transaction B as it is handed over — what the keys
 // sign from then on. Loading replaces everything.
 //
@@ -844,22 +839,10 @@ export function reduce(state, action) {
     case 'data/remove':
       return { ...state, data: state.data.filter((piece) => piece.id !== action.id) };
 
-    case 'output/add': {
-      if (state.outputs.length >= LIMITS.OUTPUTS) return state;
-      const owner = unused(state.outputs.map((output) => Number(/<pubkeyhash:(\d+)>/i.exec(output.lock)?.[1])));
-      return { ...state, nextId: state.nextId + 1, outputs: [...state.outputs, { id: state.nextId, amount: '0.1', lock: payTo(owner) }] };
-    }
-    case 'output/remove': {
-      if (state.outputs.length <= 1) return state;
-      const spent = action.index === state.spent ? 0 : state.spent - (action.index < state.spent ? 1 : 0);
-      return { ...state, spent, outputs: state.outputs.filter((_, index) => index !== action.index) };
-    }
     case 'output/amount':
-      return { ...state, outputs: patch(state.outputs, action.index, { amount: action.text }) };
+      return { ...state, output: { ...state.output, amount: action.text } };
     case 'output/lock':
-      return { ...state, outputs: patch(state.outputs, action.index, { lock: action.text }) };
-    case 'spend':
-      return { ...state, spent: action.index };
+      return { ...state, output: { ...state.output, lock: action.text } };
 
     case 'unlock':
       return { ...state, unlock: action.text };

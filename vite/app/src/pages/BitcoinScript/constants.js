@@ -166,7 +166,7 @@ export const PLAY_MS = 1500;
 // LIMITS
 // -----------------------------------------------------------
 //
-// How much a student may build: outputs per transaction, key
+// How much a student may build: outputs of transaction B, key
 // pairs, pieces of data kept on the shelf, the letters of a
 // key pair's name, and the longest script a row takes, in
 // characters. The limits keep the page readable; Bitcoin's
@@ -180,7 +180,6 @@ export const PLAY_MS = 1500;
 // -----------------------------------------------------------
 
 export const LIMITS = {
-  OUTPUTS: 4,
   PAYMENTS: 3,
   KEYS: 6,
   DATA: 12,

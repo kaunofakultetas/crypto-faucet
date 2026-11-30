@@ -105,7 +105,7 @@ export default function useScriptRows(state, model, change, visit, example) {
   const rows = {
     unlock: { script: b.unlock, text: state.unlock, set: (text) => change({ type: 'unlock', text }) },
     witness: { script: b.witness, text: state.witness, set: (text) => change({ type: 'witness', text }) },
-    lock: { script: coin.script, text: state.outputs[coin.index].lock, set: (text) => change({ type: 'output/lock', index: coin.index, text }) },
+    lock: { script: coin.script, text: state.output.lock, set: (text) => change({ type: 'output/lock', text }) },
     redeem: { script: b.redeem, text: state.redeem, set: (text) => change({ type: 'redeem', text }) },
     witnessScript: { script: b.witnessScript, text: state.witnessScript, set: (text) => change({ type: 'witness-script', text }) },
     leafA: { script: b.leaves[0], text: state.leaves[0], set: (text) => change({ type: 'leaf', index: 0, text }) },
@@ -128,7 +128,7 @@ export default function useScriptRows(state, model, change, visit, example) {
 
   const first = shown.unlock ? 'unlock' : 'witness';
   const target = aim !== null && shown[aim] ? aim : first;
-  const startsTaproot = example.state.leaves.some(written) || example.state.outputs.some((output) => /<tapkey:/i.test(output.lock));
+  const startsTaproot = example.state.leaves.some(written) || /<tapkey:/i.test(example.state.output.lock);
 
   return {
     rows,
