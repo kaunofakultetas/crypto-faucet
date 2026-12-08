@@ -90,7 +90,7 @@ UTXO_NETWORK_CONFIGS = {
         'faucet': {
             'coin': 'bitcoin',
             'network': 'testnet',
-            'chunk_size': 0.005,
+            'chunk_size': 0.1,
             'electrum_server': 'ip-158-129-172-247--51002:443',
             # 'electrum_server': 'electrum.blockstream.info--60002:443',
         },

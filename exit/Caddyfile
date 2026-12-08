@@ -20,12 +20,12 @@
                 proxy 158.129.172.247:50002
             }
 
-            # @exit_utxo_btc3 tls sni ip-158-129-172-247--51002
-            # route @exit_utxo_btc3 {
-            #     proxy 158.129.172.247:51002
-            # }
-            @exit_utxo_btc3 tls sni electrum.blockstream.info--60002
-            route @exit_utxo_btc3 {
+            @exit_utxo_btc3_no1 tls sni ip-158-129-172-247--51002
+            route @exit_utxo_btc3_no1 {
+                proxy 158.129.172.247:51002
+            }
+            @exit_utxo_btc3_no2 tls sni electrum.blockstream.info--60002
+            route @exit_utxo_btc3_no2 {
                 proxy electrum.blockstream.info:60002
             }
 
