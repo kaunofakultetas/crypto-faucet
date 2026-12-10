@@ -529,10 +529,10 @@ class ERC20Faucet:
         # per chain (zkSync-style chains want very different numbers
         # than the classic 100k) with a safe fallback; gasPrice is
         # explicit to force a LEGACY transaction — several testnets
-        # have spotty EIP-1559 support — and is quoted once, never
-        # bumped: an under-priced payout waits until the mempool
-        # drops it, and the chain's payouts queue behind it
-        # meanwhile. Accepted over a fee-bump daemon.
+        # have spotty EIP-1559 support. It carries the native flow's
+        # headroom over the quote but is never bumped: a payout the
+        # fee still outruns waits, and the chain's payouts queue
+        # behind it meanwhile. Accepted over a fee-bump daemon.
         # ===========================================================
         transfer_fn = contract.functions.transfer(to_address, amount_to_send)
 
@@ -559,7 +559,7 @@ class ERC20Faucet:
         # tokens alone cannot be broadcast. The quote is taken here,
         # outside the lock (see the native flow).
         try:
-            gas_price = w3.eth.gas_price
+            gas_price = self.evm_faucet.payout_gas_price(network)
             faucet_native = w3.eth.get_balance(self.evm_faucet.FAUCET_ADDRESS)
         except Exception as error:
             self.cooldowns.release(cooldown_key)

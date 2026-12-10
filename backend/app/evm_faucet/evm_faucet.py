@@ -75,6 +75,11 @@ RPC_TIMEOUT_S = 10
 # refunded — and what the node reserves up front with the value
 GAS_LIMIT = 210000
 
+# What a payout offers over the quoted gas price — see
+# payout_gas_price. The base fee can rise 12.5% a block, so
+# double still covers it five blocks on
+GAS_PRICE_HEADROOM = 2
+
 # Seconds one address must wait between payouts on one network
 COOLDOWN_SECONDS = 60
 
@@ -99,7 +104,7 @@ DEFAULT_NETWORK = 'sepolia'
 #
 #   setup   — __init__, _warm_up_networks, _verify_chain_id
 #   locks   — send_lock_for
-#   queries — _faucet_balance
+#   queries — _faucet_balance, payout_gas_price
 #   faucet  — is_supported_network, verify_signature,
 #             request_eth, get_faucet_balance, get_networks
 #
@@ -470,6 +475,29 @@ class EVMFaucet:
 
 
     ############################################################
+    # payout_gas_price
+    ############################################################
+    #
+    # The gas price a payout offers: the RPC's quote times
+    # GAS_PRICE_HEADROOM. The quote is the base fee of that
+    # moment — offered bare, a payout is stranded as soon as
+    # the fee rises, and the chain's later payouts queue behind
+    # it.
+    #
+    # Used by:
+    #   - request_eth (below)
+    #   - erc_faucet/erc20_faucet.py — request_tokens
+    ############################################################
+
+    def payout_gas_price(self, network):
+        return self.w3_instances[network].eth.gas_price * GAS_PRICE_HEADROOM
+
+
+
+
+
+
+    ############################################################
     # request_eth
     ############################################################
     #
@@ -560,7 +588,7 @@ class EVMFaucet:
 
         try:
             faucet_balance = w3.eth.get_balance(self.FAUCET_ADDRESS)
-            gas_price = w3.eth.gas_price
+            gas_price = self.payout_gas_price(network)
         except Exception as error:
             self.cooldowns.release(cooldown_key)
             return {"error": failure_sentence('Nepavyko gauti čiaupo balanso', error, 'rpc', RPC_TIMEOUT_S)}, 500
@@ -580,11 +608,11 @@ class EVMFaucet:
         # fills the nonce and chain id, signs and broadcasts.
         # gasPrice is passed explicitly to force a LEGACY transaction
         # — several of the configured testnets have spotty EIP-1559
-        # support — and is quoted once, never bumped: an
-        # under-priced payout waits until the mempool drops it, and
-        # the chain's payouts queue behind it meanwhile. Accepted
-        # over a fee-bump daemon. The generous gas limit costs
-        # nothing, unused gas is refunded.
+        # support. It carries headroom over the quote (see
+        # payout_gas_price) but is never bumped: a payout the fee
+        # still outruns waits, and the chain's payouts queue behind
+        # it meanwhile. Accepted over a fee-bump daemon. The generous
+        # gas limit costs nothing, unused gas is refunded.
         # ===========================================================
         try:
             # The price was quoted in STEP 3, outside the lock — a slow

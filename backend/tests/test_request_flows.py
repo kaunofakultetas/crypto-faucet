@@ -697,12 +697,20 @@ class EvmRequestFlowTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIs(eth.quoted_under_lock, False)
 
+    def test_payout_offers_double_the_quoted_gas_price(self):
+        # The quote is the base fee of that moment: offered bare, a
+        # payout sticks once the fee rises and blocks the ones behind
+        eth = self.fake(gas_price=272_259)
+        self.claim()
+
+        self.assertEqual(eth.sent[0]['gasPrice'], 544_518)
+
     def test_wallet_that_cannot_cover_value_plus_gas_is_503(self):
-        # The node reserves value + gas_limit × gasPrice up front:
-        # one wei short of that is "faucet empty", not a broadcast the
-        # node bounces as a retryable 500 forever
-        gas_price = 20_000_000_000                          # 20 gwei
-        reservation = 210_000 * gas_price
+        # The node reserves value + gas_limit × the offered gasPrice
+        # up front: one wei short of that is "faucet empty", not a
+        # broadcast the node bounces as a retryable 500 forever
+        gas_price = 20_000_000_000                          # 20 gwei quoted
+        reservation = 210_000 * 2 * gas_price               # 40 gwei offered
         eth = self.fake(faucet_balance=self.CHUNK_WEI + reservation - 1, gas_price=gas_price)
         data, status = self.claim()
 
@@ -961,6 +969,15 @@ class Erc20RequestFlowTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIs(eth.quoted_under_lock, False)
 
+    def test_token_payout_offers_double_the_quoted_gas_price(self):
+        # Same wallet and nonce queue as the native payouts, so the
+        # same headroom
+        self.fake(gas_price=272_259)
+        with helpers.fake_token_contract(self.TOKENS) as contract:
+            self.claim()
+
+        self.assertEqual(contract.transfers[0][2]['gasPrice'], 544_518)
+
     def test_token_payout_from_a_gasless_faucet_wallet_is_503(self):
         # No native coin on the faucet wallet — transfer() can't be
         # paid for, so the answer is "tell the lecturer", not a 200
@@ -975,11 +992,11 @@ class Erc20RequestFlowTests(unittest.TestCase):
         self.assertFalse(self.claimed())
 
     def test_a_faucet_wallet_one_wei_short_of_the_gas_is_503(self):
-        # The transfer costs its 90 000 gas limit times the gas
-        # price: one wei short of that is "tell the lecturer", at
+        # The transfer costs its 90 000 gas limit times the offered
+        # gas price: one wei short of that is "tell the lecturer", at
         # exactly that much the payout goes out
-        gas_price = 20_000_000_000                          # 20 gwei
-        gas_cost = 90_000 * gas_price
+        gas_price = 20_000_000_000                          # 20 gwei quoted
+        gas_cost = 90_000 * 2 * gas_price                   # 40 gwei offered
 
         self.fake(faucet_native_balance=gas_cost - 1, gas_price=gas_price)
         with helpers.fake_token_contract(self.TOKENS) as contract:
