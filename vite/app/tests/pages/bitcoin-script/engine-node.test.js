@@ -31,7 +31,7 @@
 import { describe, it, expect } from 'vitest';
 import { INVALID, VALID, readTransaction, runTransaction } from '../../support/bitcoin-script/core-transactions';
 import { keyFrom, seedKey, signWith } from '@/pages/BitcoinScript/engine/keys';
-import { FINAL_SEQUENCE, LOCKTIME_THRESHOLD, MAX_MONEY, SEQUENCE, checkerFor, hasBit, verifySpend } from '@/pages/BitcoinScript/engine/node';
+import { FINAL_SEQUENCE, LOCKTIME_THRESHOLD, MAX_MONEY, SEQUENCE, checkerFor, hasBit, openingOf, verifySpend } from '@/pages/BitcoinScript/engine/node';
 import { parseScript, serializeScript } from '@/pages/BitcoinScript/engine/script';
 import { signDigest, verifyDigest } from '@/pages/BitcoinScript/engine/secp256k1';
 import { SIGHASH_ALL, SIGHASH_ANYONECANPAY, SIGHASH_NONE, SIGHASH_SINGLE, signatureHash, witnessSignatureHash } from '@/pages/BitcoinScript/engine/transaction';
@@ -230,6 +230,89 @@ describe('the time', () => {
     const result = check({ lockTime: 860000, sequence: 144, coin: { height: 850000 } });
 
     expect(result.error).toEqual({ code: 'locktime-too-early' });
+  });
+});
+
+
+
+
+
+
+
+// -----------------------------------------------------------
+// From which height
+// -----------------------------------------------------------
+
+describe('the height from which the time lets a transaction in', () => {
+
+  const openingFor = ({ coinHeight = 800000, ...transaction } = {}) => openingOf({ transaction: spending(transaction), coinHeight });
+
+  // Whether the node gets past the coin and the time with the
+  // chain at a height, the coin in its block
+  const pastTime = (transaction, coinHeight, height) => {
+    const { timeline } = check({ ...transaction, height, coin: { found: coinHeight <= height, height: coinHeight } });
+    return timeline.some((entry) => entry.stage === 'finality' && entry.ok);
+  };
+
+
+  it('is the coin\'s own block for a transaction without a lock time', () => {
+    expect(openingFor()).toEqual({ lockTime: null, wait: null, from: 800000, never: null });
+  });
+
+
+  it('is the lock time once the coin is older than it', () => {
+    expect(openingFor({ lockTime: 840000, sequence: FINAL_SEQUENCE - 1 })).toEqual({ lockTime: 840000, wait: null, from: 840000, never: null });
+    expect(openingFor({ lockTime: 700000, sequence: FINAL_SEQUENCE - 1 })).toMatchObject({ lockTime: 700000, from: 800000 });
+  });
+
+
+  it('leaves out a lock time every input has switched off', () => {
+    expect(openingFor({ lockTime: 900000 })).toEqual({ lockTime: null, wait: null, from: 800000, never: null });
+  });
+
+
+  it('is the height at which the coin is as old as the input asks', () => {
+    expect(openingFor({ sequence: 144, coinHeight: 849800 })).toEqual({ lockTime: null, wait: 144, from: 849943, never: null });
+    expect(openingFor({ sequence: 1, coinHeight: 849800 })).toMatchObject({ wait: 1, from: 849800 });
+    expect(openingFor({ sequence: 0, coinHeight: 849800 })).toMatchObject({ wait: 0, from: 849800 });
+  });
+
+
+  it('waits for the later of the lock time and the coin\'s age', () => {
+    expect(openingFor({ lockTime: 850000, sequence: 144, coinHeight: 849800 })).toMatchObject({ lockTime: 850000, wait: 144, from: 850000 });
+    expect(openingFor({ lockTime: 849900, sequence: 144, coinHeight: 849800 })).toMatchObject({ lockTime: 849900, wait: 144, from: 849943 });
+  });
+
+
+  it('asks nothing of the coin\'s age in a transaction of the first version', () => {
+    expect(openingFor({ version: 1, sequence: 144, coinHeight: 849800 })).toMatchObject({ wait: null, from: 849800 });
+  });
+
+
+  it('has no height for a lock time that names a date, or an age counted in seconds', () => {
+    expect(openingFor({ lockTime: LOCKTIME_THRESHOLD, sequence: FINAL_SEQUENCE - 1 })).toEqual({ lockTime: null, wait: null, from: null, never: { code: 'locktime-a-date' } });
+    expect(openingFor({ sequence: SEQUENCE.SECONDS + 1 })).toEqual({ lockTime: null, wait: null, from: null, never: { code: 'sequence-seconds' } });
+  });
+
+
+  it('agrees with the node at every boundary: the time lets the transaction in at that height and not one block before', () => {
+    const cases = [
+      [{}, 800000],
+      [{ lockTime: 840000, sequence: FINAL_SEQUENCE - 1 }, 800000],
+      [{ lockTime: 840000, sequence: FINAL_SEQUENCE - 1 }, 845000],
+      [{ sequence: 144 }, 849800],
+      [{ sequence: 1 }, 849800],
+      [{ sequence: 2 ** 16 + 5 }, 849800],
+      [{ lockTime: 850000, sequence: 144 }, 849800],
+      [{ lockTime: 849900, sequence: 144 }, 849800],
+    ];
+
+    for (const [transaction, coinHeight] of cases) {
+      const { from } = openingOf({ transaction: spending(transaction), coinHeight });
+      for (const height of [from - 2, from - 1, from, from + 1, from + 500]) {
+        expect(pastTime(transaction, coinHeight, height), `${JSON.stringify(transaction)} at ${height}`).toBe(height >= from);
+      }
+    }
   });
 });
 

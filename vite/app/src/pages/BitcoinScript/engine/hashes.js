@@ -72,6 +72,7 @@ export const sha1Hex = (hex) => sha1(Hex.parse(hex)).toString(Hex);
 //   - interpreter.js — OP_SHA256
 //   - secp256k1.js — a persona's private key
 //   - hash160, hash256 (below)
+//   - storage.js — the made-up transactions of a block
 // -----------------------------------------------------------
 
 export const sha256Hex = (hex) => sha256(Hex.parse(hex)).toString(Hex);
@@ -114,6 +115,7 @@ export const ripemd160Hex = (hex) => ripemd160(Hex.parse(hex)).toString(Hex);
 //   - script.js — what <pubkeyhash:…> and <scriptHash> put
 //     into a script
 //   - secp256k1.js — a persona's address
+//   - storage.js — the made-up miner a coinbase pays
 // -----------------------------------------------------------
 
 export const hash160 = (hex) => ripemd160Hex(sha256Hex(hex));
@@ -136,6 +138,7 @@ export const hash160 = (hex) => ripemd160Hex(sha256Hex(hex));
 //   - transaction.js — a transaction's id, the message a
 //     signature is made over
 //   - secp256k1.js — an address's check digits
+//   - storage.js — the witness commitment of a block
 // -----------------------------------------------------------
 
 export const hash256 = (hex) => sha256Hex(sha256Hex(hex));

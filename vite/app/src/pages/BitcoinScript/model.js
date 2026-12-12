@@ -81,11 +81,11 @@ import { textToHex, uintLE } from './engine/bytes';
 import { hash160, sha256Hex } from './engine/hashes';
 import { evaluateSpend } from './engine/interpreter';
 import { keyFrom, signWith } from './engine/keys';
-import { FINAL_SEQUENCE, LOCKTIME_THRESHOLD, checkerFor, verifySpend } from './engine/node';
+import { FINAL_SEQUENCE, LOCKTIME_THRESHOLD, checkerFor, openingOf, verifySpend } from './engine/node';
 import { PAY_TO_SCRIPT_HASH, describeLock, numberHex, parseScript, resolveScript, serializeScript, withoutSeparators, witnessProgramOf, wordsOf } from './engine/script';
 import { signSchnorr, tweakPrivateKey } from './engine/secp256k1';
 import { controlBlockOf, leafHash, outputKeyOf, rootOf, tweakOf } from './engine/taproot';
-import { serializeTransaction, signatureHash, taprootSignatureHash, transactionId, witnessId, witnessSignatureHash } from './engine/transaction';
+import { layoutOf, serializeTransaction, signatureHash, taprootSignatureHash, transactionId, witnessId, witnessSignatureHash } from './engine/transaction';
 
 
 // Signatures made so far, by key and message — a model is
@@ -471,7 +471,8 @@ function messageOf(question, transaction, coins) {
 // Everything the page shows, from the state (see the file
 // header for the order and why). Hands back the chain; the
 // key pairs with all that follows from their private keys;
-// both transactions — their parts, bytes and ids; the block
+// both transactions — their parts, bytes, ids, and the bytes
+// field by field (engine/transaction.js, layoutOf); the block
 // that holds A and how many confirmations that makes; which
 // witness program B's input is judged by, if any, and which
 // Taproot script its witness shows; what B's signatures sign
@@ -482,8 +483,9 @@ function messageOf(question, transaction, coins) {
 // that stands behind a hash or a key and that hash, a control
 // block, a hash made on the shelf, bytes a scene has given a
 // name, or simply the number, text or bytes somebody wrote;
-// the list of what cannot be read; and the node's
-// verification, or none while that list is not empty.
+// the list of what cannot be read; the node's verification,
+// or none while that list is not empty; and B's place in
+// time (below).
 //
 // The sequence number of B's input is the typed one. When
 // none is typed it is the number that switches every lock
@@ -491,6 +493,17 @@ function messageOf(question, transaction, coins) {
 // own, the one just below it, which lets that lock time
 // count. A coin in a block the chain has not reached yet is
 // a coin the node does not know.
+//
+// B's place in time is where on the chain the node would let
+// it in: the lock time and the coin's age that hold it back,
+// the lowest height of the chain from which neither does
+// (engine/node.js, openingOf), and whether B then gets
+// through the rest of the check. The rest does not depend on
+// the height — the scripts see only the transaction — so one
+// check at that height answers for every height after it.
+// It is none while the lock time, the sequence number or the
+// coin's block cannot be read; its verdict is none while
+// anything else cannot.
 //
 // The Taproot tree is the scripts A and B that are written
 // and can be read, in that order. A Taproot key stands for a
@@ -727,23 +740,30 @@ export function buildModel(state) {
   ];
 
   const paid = payments.reduce((sum, payment) => sum + (payment.amount.value ?? 0), 0);
-  const verification = problems.length > 0 ? null : verifySpend({
+  const judgeAt = (at) => verifySpend({
     transaction: b,
-    coin: { found: mined.value <= height.value, spent: state.coinSpent, value: coin.amount.value, height: mined.value, lock: { items: coin.script.items, hex: coin.script.hex } },
+    coin: { found: mined.value <= at, spent: state.coinSpent, value: coin.amount.value, height: mined.value, lock: { items: coin.script.items, hex: coin.script.hex } },
     unlock: { items: unlock.items, hex: unlock.hex },
     witness: witness.stack,
-    height: height.value,
+    height: at,
     maxMoney: chain.coins * SATOSHIS,
   });
+  const verification = problems.length > 0 ? null : judgeAt(height.value);
+
+  // Where on the chain B may go in, and whether it gets
+  // through once it may
+  const opening = lockTime.problem || typedSequence.problem || mined.problem ? null : openingOf({ transaction: unsigned, coinHeight: mined.value });
+  const opened = verification === null || opening === null || opening.from === null ? null : height.value >= opening.from ? verification : judgeAt(opening.from);
 
   return {
     chain,
     keys,
-    a: { id: aId, hex: serializeTransaction(a), output: coin },
+    a: { id: aId, hex: serializeTransaction(a), layout: layoutOf(a), output: coin },
     b: {
       id: transactionId(b),
       witnessId: witnessId(b),
       hex: serializeTransaction(b, { witnesses: true }),
+      layout: layoutOf(b, { witnesses: true }),
       spends: coin,
       unlock,
       witness,
@@ -772,6 +792,7 @@ export function buildModel(state) {
     height,
     mined,
     confirmations: height.value === null || mined.value === null ? null : height.value - mined.value + 1,
+    time: opening === null ? null : { ...opening, accepted: opened === null ? null : opened.valid },
     lexicon,
     problems,
     verification,

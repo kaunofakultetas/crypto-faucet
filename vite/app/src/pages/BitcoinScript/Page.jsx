@@ -3,7 +3,10 @@
 //
 //  A place to build Bitcoin's locks and open them, and to
 //  watch a full node decide. Two transactions stand on top:
-//  A makes one coin under a lock, and B spends it. Under
+//  A makes one coin under a lock, and B spends it. Over them
+//  runs the chain, with how high it stands and the block
+//  that holds A, both slid along it — what a node makes of a
+//  lock that waits hangs on those two heights. Under
 //  them is the one thing the page is about — what
 //  B brings and the lock it has to open, in a line, in the
 //  order a node goes through them, with any script that
@@ -46,6 +49,7 @@ import usePlayground from './hooks/usePlayground';
 import useScriptRows from './hooks/useScriptRows';
 import useStepper from './hooks/useStepper';
 import { stopsOf, tapesOf, verdictOf } from './playback';
+import ChainBar from './components/ChainBar';
 import More from './components/More';
 import PieceTray from './components/PieceTray';
 import Player from './components/Player';
@@ -64,8 +68,10 @@ import Transactions from './components/Transactions';
 // BitcoinScriptPage (default export)
 // -----------------------------------------------------------
 //
-// The scenes on top, the two transactions with the line
-// between them, and under them the tray of pieces beside the
+// The scenes on top, the chain with its two heights, the two
+// transactions with the line between them — each scene's
+// chain fitted to its own heights — and under them the tray
+// of pieces beside the
 // stage: the scripts, the stack with the player, and the
 // drawer of further settings. On a narrow screen the stage
 // comes first and the tray under it.
@@ -88,6 +94,8 @@ export default function BitcoinScriptPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-4">
       <SceneBar example={example} visit={visit} canUndo={canUndo} onLoad={load} onUndo={undo} onRestart={restart} />
+
+      <ChainBar key={visit} model={model} change={change} />
 
       <Transactions state={state} model={model} verdict={verdict} change={change} />
 

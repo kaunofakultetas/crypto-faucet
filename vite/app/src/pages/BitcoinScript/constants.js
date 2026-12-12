@@ -204,6 +204,7 @@ export const LIMITS = {
 // Used by:
 //   - model.js — reading an amount, the most money on a chain
 //   - narration.js — writing an amount
+//   - storage.js — a block's new coins
 // -----------------------------------------------------------
 
 export const SATOSHIS = 100_000_000;

@@ -20,11 +20,17 @@
 //      hashed, kept on a shelf, refused when it is none
 //    - the two transactions, each drawn whole: amounts,
 //      B's outputs added and removed, who is paid
+//    - the chain over the transactions: its height and the
+//      block that holds A, slid, stepped and typed, and the
+//      verdict that follows them
 //    - the drawer of further settings: time, a coin already
 //      spent, signatures that go stale, the redeem script
 //    - the scenes and their groups
 //    - Lightning and the swaps: a coin held back by its own
 //      age, a secret thirty-two bytes long, a second chain
+//    - where a script lies: the dialog behind the (i) of a
+//      row — block, tree, transaction, field — and the order
+//      the node runs the scripts in
 //    - SegWit and Taproot: the rows that come and go with the
 //      lock — the witness, a witness script, the script a
 //      node builds itself, the scripts a key hides — and the
@@ -138,6 +144,17 @@ function carry(tile, target, x = 0) {
 async function retype(user, field, text) {
   await user.clear(field);
   await user.type(field, text);
+}
+
+// One of the chain's two heights, and a number typed for it:
+// a press on its handle opens the field
+const slider = (name) => screen.getByRole('slider', { name });
+
+async function typeHeight(user, name, value) {
+  await user.click(slider(name));
+  const field = screen.getByRole('textbox', { name });
+  await user.clear(field);
+  await user.type(field, `${value}{Enter}`);
 }
 
 // A scene of any group: its group's name first, then its button
@@ -257,7 +274,7 @@ describe('the page as it opens', () => {
     open();
 
     expect(press('Daugiau nustatymų')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText('Grandinės aukštis')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Transakcijos B nLockTime')).not.toBeInTheDocument();
     for (const row of [REDEEM, WITNESS, WITNESS_SCRIPT, IMPLIED, LEAF_A, LEAF_B]) expect(screen.queryByRole('list', { name: row })).not.toBeInTheDocument();
   });
 });
@@ -973,6 +990,174 @@ describe('the two transactions', () => {
 
 
 // -----------------------------------------------------------
+// The chain
+// -----------------------------------------------------------
+//
+// jsdom has no layout, so for a drag the chain is given a
+// width of 1000 by hand, from the left edge: the timelock
+// scene shows blocks 790000 to 860000 on it.
+// -----------------------------------------------------------
+
+describe('the chain over the transactions', () => {
+
+  const chain = () => screen.getByRole('region', { name: 'Bitcoin grandinė' });
+
+  const told = () => within(chain()).getByText((_, node) => node.tagName === 'P');
+
+  const colours = () => within(within(chain()).getByRole('list', { name: 'Grandinės spalvos' })).getAllByRole('listitem').map((item) => item.textContent);
+
+  // The word on the line between the two transactions
+  const verdict = () => (screen.queryByText('atrakinta') ? 'atrakinta' : screen.queryByText('atmesta') ? 'atmesta' : null);
+
+  const giveTheChainAWidth = () => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ left: 0, right: 1000, width: 1000, top: 0, bottom: 24, height: 24, x: 0, y: 0, toJSON: () => ({}) }));
+
+  // Where a block of 790000 … 860000 stands on that chain
+  const xOf = (height) => ((height - 790000 + 0.5) / 70001) * 1000;
+
+  const point = (type, node, x) => {
+    const event = createEvent[type](node);
+    Object.defineProperty(event, 'button', { value: 0 });
+    Object.defineProperty(event, 'clientX', { value: x });
+    fireEvent(node, event);
+  };
+
+
+  it('stands over the transactions with the chain\'s height and the block of transaction A', () => {
+    open();
+
+    expect(slider('Grandinės aukštis')).toHaveAttribute('aria-valuenow', '850000');
+    expect(slider('Transakcijos A blokas')).toHaveAttribute('aria-valuenow', '800000');
+    expect(slider('Transakcijos A blokas')).toHaveAttribute('aria-valuetext', '800000: moneta turi 50001 patvirtinimą');
+    expect(told()).toHaveTextContent('Transakcija B laiko užraktų neturi — į bloką ji gali patekti bet kada.');
+    expect(colours()).toEqual(['monetos dar nėra', 'B priimama']);
+  });
+
+
+  it('flags the lock time and tells how many blocks are left while the chain is below it', async () => {
+    const { user } = open();
+    await loadScene(user, 'Laiko užraktas');
+
+    expect(within(chain()).getByText('nLockTime 840000')).toBeInTheDocument();
+    expect(told()).toHaveTextContent('Laikas atėjo: laiko užraktai transakcijos B nebelaiko.');
+    expect(colours()).toEqual(['monetos dar nėra', 'dar per anksti', 'B priimama']);
+
+    await typeHeight(user, 'Grandinės aukštis', '839998');
+    expect(told()).toHaveTextContent('Transakcijai B dar ne laikas: liko 2 blokai.');
+    expect(slider('Grandinės aukštis')).toHaveAttribute('data-zone', 'early');
+    expect(verdict()).toBe('atmesta');
+  });
+
+
+  it('steps the chain\'s height a block at a time with the arrow keys, across the lock time and back', async () => {
+    const { user } = open();
+    await loadScene(user, 'Laiko užraktas');
+    await typeHeight(user, 'Grandinės aukštis', '840000');
+    expect(slider('Grandinės aukštis')).toHaveFocus();
+    expect(said()).toContain('Transakcija B priimta');
+
+    await user.keyboard('{ArrowLeft}');
+    expect(slider('Grandinės aukštis')).toHaveAttribute('aria-valuenow', '839999');
+    expect(told()).toHaveTextContent('liko 1 blokas.');
+    expect(said()).toContain('Transakcijai dar ne laikas: grandinė dar nepasiekė bloko, kurį nurodo nLockTime.');
+
+    await user.keyboard('{ArrowRight}');
+    expect(said()).toContain('Transakcija B priimta');
+  });
+
+
+  it('flags the end of the age the input asks for, counted from A\'s block, and moves it with that block', async () => {
+    const { user } = open();
+    await loadScene(user, 'Santykinis užraktas');
+
+    expect(within(chain()).getByText('nSequence 144')).toBeInTheDocument();
+    expect(said()).toContain('Transakcija B priimta');
+
+    await typeHeight(user, 'Transakcijos A blokas', '849900');
+    expect(told()).toHaveTextContent('Transakcijai B dar ne laikas: liko 43 blokai.');
+    expect(said()).toContain('Monetai dar ne laikas');
+  });
+
+
+  it('colours the chain red where B would be turned down at any height', async () => {
+    const { user } = open();
+    await loadScene(user, 'Laiko užraktas');
+    await retype(user, screen.getByLabelText('Transakcijos B nLockTime'), '839999');
+
+    expect(colours()).toEqual(['monetos dar nėra', 'dar per anksti', 'B atmetama']);
+    expect(slider('Grandinės aukštis')).toHaveAttribute('data-zone', 'refused');
+  });
+
+
+  it('does not know the coin while A\'s block is above the chain', async () => {
+    const { user } = open();
+    await typeHeight(user, 'Transakcijos A blokas', '850001');
+
+    expect(told()).toHaveTextContent('Grandinė dar nepasiekė transakcijos A bloko — mazgas monetos dar nežino.');
+    expect(slider('Grandinės aukštis')).toHaveAttribute('data-zone', 'absent');
+    expect(said()).toContain('Tokios monetos mazgas nežino');
+  });
+
+
+  it('keeps the height when what is typed is no height, or Escape is pressed', async () => {
+    const { user } = open();
+    await user.click(slider('Grandinės aukštis'));
+    await user.clear(screen.getByRole('textbox', { name: 'Grandinės aukštis' }));
+    await user.type(screen.getByRole('textbox', { name: 'Grandinės aukštis' }), 'aukštai');
+    expect(screen.getByRole('textbox', { name: 'Grandinės aukštis' })).toHaveAttribute('aria-invalid', 'true');
+
+    await user.keyboard('{Enter}');
+    expect(slider('Grandinės aukštis')).toHaveAttribute('aria-valuenow', '850000');
+
+    await user.click(slider('Grandinės aukštis'));
+    await user.type(screen.getByRole('textbox', { name: 'Grandinės aukštis' }), '1{Escape}');
+    expect(slider('Grandinės aukštis')).toHaveAttribute('aria-valuenow', '850000');
+    expect(press('Atšaukti')).toBeDisabled();
+  });
+
+
+  it('slides a dragged height, snaps it to the lock time, and takes the whole drag back as one change', async () => {
+    const { user } = open();
+    await loadScene(user, 'Laiko užraktas');
+    giveTheChainAWidth();
+    const tip = slider('Grandinės aukštis');
+
+    point('pointerDown', tip, xOf(850000));
+    point('pointerMove', tip, xOf(845000));
+    point('pointerMove', tip, xOf(840000) + 5);
+    expect(tip).toHaveAttribute('aria-valuenow', '840000');
+    expect(verdict()).toBe('atrakinta');
+
+    point('pointerMove', tip, xOf(835000));
+    point('pointerUp', tip, xOf(835000));
+    expect(tip).toHaveAttribute('aria-valuenow', '835000');
+    expect(verdict()).toBe('atmesta');
+    expect(screen.queryByRole('textbox', { name: 'Grandinės aukštis' })).not.toBeInTheDocument();
+
+    await user.click(press('Atšaukti'));
+    expect(tip).toHaveAttribute('aria-valuenow', '850000');
+    expect(press('Atšaukti')).toBeDisabled();
+  });
+
+
+  it('moves the chain\'s height to where the chain itself is pressed', async () => {
+    const { user } = open();
+    await loadScene(user, 'Laiko užraktas');
+    giveTheChainAWidth();
+
+    point('pointerDown', screen.getByTestId('chain'), xOf(820000));
+    point('pointerUp', screen.getByTestId('chain'), xOf(820000));
+    expect(slider('Grandinės aukštis')).toHaveAttribute('aria-valuenow', '820000');
+    expect(slider('Grandinės aukštis')).toHaveFocus();
+  });
+});
+
+
+
+
+
+
+
+// -----------------------------------------------------------
 // Further settings
 // -----------------------------------------------------------
 
@@ -986,12 +1171,10 @@ describe('further settings', () => {
 
     expect(press('Daugiau nustatymų')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Transakcijos B nLockTime')).toHaveValue('0');
-    expect(screen.getByLabelText('Grandinės aukštis')).toHaveValue('850000');
     expect(screen.getByLabelText('Įvesties nSequence')).toHaveValue('');
     expect(screen.getByLabelText('Įvesties nSequence')).toHaveAttribute('placeholder', '0xffffffff');
     expect(screen.getByLabelText('Įvesties nSequence')).toHaveAccessibleDescription('santykinio užrakto nėra, nLockTime negalioja');
-    expect(screen.getByLabelText('Transakcijos A blokas')).toHaveValue('800000');
-    expect(screen.getByLabelText('Transakcijos A blokas')).toHaveAccessibleDescription('moneta turi 50001 patvirtinimą');
+    expect(within(screen.getByRole('region', { name: 'Daugiau nustatymų' })).queryByRole('textbox', { name: 'Grandinės aukštis' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Monetą jau išleido kita transakcija')).not.toBeChecked();
     expect(screen.getByLabelText('Užšaldyti parašus')).not.toBeChecked();
   });
@@ -1009,7 +1192,7 @@ describe('further settings', () => {
   it('holds a transaction back while the chain has not reached its lock time', async () => {
     const { user } = open();
     await loadScene(user, 'Laiko užraktas');
-    await retype(user, screen.getByLabelText('Grandinės aukštis'), '839999');
+    await typeHeight(user, 'Grandinės aukštis', '839999');
 
     expect(said()).toContain('Mazgas sustojo ties klausimu „Ar transakcijai jau laikas?“');
     expect(said()).toContain('Transakcijai dar ne laikas: grandinė dar nepasiekė bloko, kurį nurodo nLockTime.');
@@ -1030,10 +1213,10 @@ describe('further settings', () => {
   it('says under the field when a number is none, and has nothing to check meanwhile', async () => {
     const { user } = open();
     await openDrawer(user);
-    await retype(user, screen.getByLabelText('Grandinės aukštis'), 'aukštai');
+    await retype(user, screen.getByLabelText('Transakcijos B nLockTime'), 'vėliau');
 
-    expect(screen.getByLabelText('Grandinės aukštis')).toHaveAccessibleDescription('Čia turi būti sveikasis skaičius.');
-    expect(said()).toContain('Grandinės aukštis. Čia turi būti sveikasis skaičius.');
+    expect(screen.getByLabelText('Transakcijos B nLockTime')).toHaveAccessibleDescription('Čia turi būti sveikasis skaičius.');
+    expect(said()).toContain('nLockTime. Čia turi būti sveikasis skaičius.');
     expect(press('Rodyti žingsniais')).toBeDisabled();
   });
 
@@ -1223,7 +1406,7 @@ describe('Lightning and the swaps', () => {
     expect(said()).toContain('Transakcija B priimta');
     expect(screen.getByLabelText('Įvesties nSequence')).toHaveValue('144');
     expect(screen.getByLabelText('Įvesties nSequence')).toHaveAccessibleDescription('moneta turi būti 144 blokų senumo');
-    expect(screen.getByLabelText('Transakcijos A blokas')).toHaveAccessibleDescription('moneta turi 201 patvirtinimą');
+    expect(slider('Transakcijos A blokas')).toHaveAttribute('aria-valuetext', '849800: moneta turi 201 patvirtinimą');
     expect(press('Transakcijos A išvesties suma: 0.03 BTC')).toBeInTheDocument();
     expect(within(cardOf('A')).getByText('witness script maiša (P2WSH)')).toBeInTheDocument();
   });
@@ -1242,9 +1425,9 @@ describe('Lightning and the swaps', () => {
   it('holds the holder back at the node\'s question about time while the coin is too young', async () => {
     const { user } = open();
     await loadScene(user, 'to_local');
-    await retype(user, screen.getByLabelText('Transakcijos A blokas'), '849990');
+    await typeHeight(user, 'Transakcijos A blokas', '849990');
 
-    expect(screen.getByLabelText('Transakcijos A blokas')).toHaveAccessibleDescription('moneta turi 11 patvirtinimų');
+    expect(slider('Transakcijos A blokas')).toHaveAttribute('aria-valuetext', '849990: moneta turi 11 patvirtinimų');
     expect(said()).toContain('Mazgas sustojo ties klausimu „Ar transakcijai jau laikas?“');
     expect(said()).toContain('Monetai dar ne laikas: įvesties nSequence reikalauja, kad ji būtų bent 144 blokų senumo, o ji turi tik 11 patvirtinimų.');
     expect(answers()).toEqual(['Moneta: taip', 'Sumos: taip', 'Laikas: ne', 'Skriptai: neklausta']);
@@ -1341,7 +1524,7 @@ describe('Lightning and the swaps', () => {
     await loadScene(user, 'Grąžinimas');
     expect(said()).toContain('Transakcija B priimta');
 
-    await retype(user, screen.getByLabelText('Grandinės aukštis'), '850200');
+    await typeHeight(user, 'Grandinės aukštis', '850200');
     expect(said()).toContain('Transakcijai dar ne laikas: grandinė dar nepasiekė bloko, kurį nurodo nLockTime.');
   });
 
@@ -1649,6 +1832,158 @@ describe('SegWit and Taproot', () => {
     expect(said()).toContain('Transakcija atnešė witness, kurio šis užraktas neprašo — tokia transakcija negalioja.');
   });
 });
+
+
+
+
+
+
+
+// -----------------------------------------------------------
+// Where a script lies
+// -----------------------------------------------------------
+//
+// The (i) beside a row's name opens a dialog: the block, its
+// Merkle tree, the transaction field by field with the field
+// that holds the row marked as the current location, and the
+// order the node runs the scripts in.
+// -----------------------------------------------------------
+
+describe('where a script lies', () => {
+
+  const about = (row) => screen.getByRole('button', { name: `Kur saugomas ir vykdomas: ${row}` });
+  const dialog = () => screen.getByRole('dialog');
+  const lit = () => dialog().querySelector('[aria-current="location"]');
+  const tilesIn = (name, inside = dialog()) => within(inside).getByRole('list', { name }).querySelectorAll('[data-step]');
+  const ringed = (name, inside = dialog()) => [...tilesIn(name, inside)].findIndex((tile) => tile.dataset.step === 'current');
+  const runOrder = () => within(dialog()).getByRole('list', { name: 'Vykdymo tvarka' }).querySelectorAll('li');
+  const crumbs = () => within(within(dialog()).getByRole('list', { name: 'Kelias iki skripto' })).getAllByRole('listitem').map((crumb) => crumb.textContent);
+  const steps = () => within(within(dialog()).getByRole('region', { name: 'Kelias iki antraštės' })).getAllByRole('listitem');
+  const tree = (name) => within(dialog()).getByRole('group', { name });
+  const onWay = (name, leaf) => within(tree(name)).getByText(leaf).closest('[data-path]');
+
+  it("shows the lock in A's output, in A's block, run second by the node — and closes", async () => {
+    const { user } = open();
+    await user.click(about(LOCK));
+
+    expect(dialog()).toHaveAccessibleName(`${LOCK}: kur saugomas ir kur vykdomas`);
+    expect(crumbs()).toEqual(['Blokas 800000', 'Transakcija A', 'Išvestis 0', LOCK]);
+    expect(within(dialog()).getByRole('region', { name: 'Transakcija A' })).toContainElement(lit());
+    expect(lit()).toHaveTextContent(LOCK);
+    expect(tilesIn('Lauko turinys')).toHaveLength(P2PKH_LOCK.length);
+    expect(within(dialog()).getByRole('list', { name: 'Bloko antraštė' })).toHaveTextContent('Merkle šaknis');
+    expect(onWay('Transakcijų medis', 'Transakcija A')).not.toBeNull();
+    expect(onWay('Witness medis', 'Transakcija A')).toBeNull();
+    expect(steps()).toHaveLength(4);
+    expect([...runOrder()].map((step) => step.textContent)).toEqual([UNLOCK, LOCK]);
+    expect(within(dialog()).getByText(LOCK, { selector: '[aria-current="step"]' })).toBeInTheDocument();
+    expect(within(dialog()).getByText('Transakcija B priimta')).toBeInTheDocument();
+
+    await user.click(within(dialog()).getByRole('button', { name: 'Uždaryti' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+
+  it('marks a field and its bytes together under the pointer', async () => {
+    const { user } = open();
+    await user.click(about(LOCK));
+    const card = within(dialog()).getByRole('region', { name: 'Transakcija A' });
+    const bytes = within(card).getByLabelText('Transakcijos baitai');
+
+    await user.hover(within(card).getByText('nSequence', { exact: true }));
+    expect(bytes.querySelector('[data-pointed]')).toHaveTextContent(/^ffffffff$/);
+
+    await user.hover(within(bytes).getAllByText('02000000')[0]);
+    expect(card.querySelector('li[data-pointed]')).toHaveTextContent('Versija');
+  });
+
+
+  it("shows the unlocking script in B's input, and says when it is empty", async () => {
+    const { user } = open();
+    await user.click(about(UNLOCK));
+    expect(within(dialog()).getByRole('region', { name: 'Transakcija B' })).toContainElement(lit());
+    expect(crumbs()).toEqual(['Blokas 850001', 'Transakcija B', 'Įvestis 0', UNLOCK]);
+    expect(tilesIn('Lauko turinys')).toHaveLength(P2PKH_UNLOCK.length);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(press(`Išvalyti: ${UNLOCK}`));
+    await user.click(about(UNLOCK));
+    expect(within(dialog()).getByRole('note')).toHaveTextContent('Šiuo metu atrakinimo skriptas tuščias');
+    expect(within(lit()).getByText('Tuščia, 0 baitų.')).toBeInTheDocument();
+  });
+
+
+  it("rings the redeem script among the pushes of B's unlocking script, unpacks it, and rings its hash in A", async () => {
+    const { user } = open();
+    await loadScene(user, 'P2SH');
+    const words = wordsOf(REDEEM);
+    await user.click(about(REDEEM));
+
+    expect(lit()).toHaveTextContent(UNLOCK);
+    expect(ringed('Lauko turinys')).toBe(tilesIn('Lauko turinys').length - 1);
+    expect(crumbs().at(-1)).toBe(`Elementas ${tilesIn('Lauko turinys').length}`);
+    expect(tilesIn('Išpakuotas skriptas')).toHaveLength(words.length);
+    expect(ringed('Transakcijos A užrakto skriptas', within(dialog()).getByRole('region', { name: 'Pėdsakas transakcijoje A' }))).toBeGreaterThanOrEqual(0);
+    expect([...runOrder()].map((step) => step.textContent)).toEqual([UNLOCK, LOCK, REDEEM]);
+  });
+
+
+  it('takes the witness to the header through the witness tree, the commitment in the coinbase and the first leaf', async () => {
+    const { user } = open();
+    await loadScene(user, 'P2WPKH');
+    await user.click(about(WITNESS));
+
+    expect(lit()).toHaveTextContent('Witness (įvesties 0)');
+    expect(within(lit()).getByRole('list', { name: 'Witness elementai' }).children).toHaveLength(2);
+    expect(within(dialog()).getByRole('region', { name: 'Coinbase transakcija' })).toHaveTextContent('OP_RETURN aa21a9ed');
+    expect(within(tree('Witness medis')).getByText('000000…0000')).toBeInTheDocument();
+    expect(onWay('Witness medis', 'Transakcija B')).not.toBeNull();
+    expect(onWay('Transakcijų medis', 'Coinbase')).not.toBeNull();
+    expect(onWay('Transakcijų medis', 'Transakcija B')).toBeNull();
+    expect(steps()).toHaveLength(6);
+  });
+
+
+  it('lights the witness item a witness script is, and a Taproot script the witness does not reveal is nowhere', async () => {
+    const { user } = open();
+    await loadScene(user, 'P2WSH');
+    const words = wordsOf(WITNESS_SCRIPT);
+    await user.click(about(WITNESS_SCRIPT));
+    expect(lit()).toHaveTextContent(/^Elementas \d+/);
+    expect(tilesIn('Išpakuotas skriptas')).toHaveLength(words.length);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await loadScene(user, 'P2TR skriptu');
+    await user.click(about(LEAF_A));
+    expect(within(dialog()).getByRole('note')).toHaveTextContent('Šiuo metu witness šio skripto neatskleidžia');
+    expect(within(dialog()).getByText('Šįkart šis skriptas nevykdomas.')).toBeInTheDocument();
+  });
+
+
+  it('says the script a node builds from a witness key hash is stored nowhere, and rings the key hash in A', async () => {
+    const { user } = open();
+    await loadScene(user, 'P2WPKH');
+    await user.click(about(IMPLIED));
+
+    expect(within(dialog()).getByText(/^scriptCode neįrašytas niekur\./)).toBeInTheDocument();
+    expect(within(dialog()).getByRole('region', { name: 'Transakcija A' })).toContainElement(lit());
+    expect(ringed('Lauko turinys')).toBe(1);
+    expect(tilesIn('Išpakuotas skriptas')).toHaveLength(P2PKH_LOCK.length);
+  });
+
+
+  it('has no witness tree in a block from before SegWit', async () => {
+    const { user } = open();
+    await loadScene(user, 'Genesis galvosūkis');
+    await user.click(about(UNLOCK));
+
+    expect(tree('Witness medis')).toHaveTextContent('Šis blokas senesnis už SegWit');
+    expect(within(dialog()).getByRole('region', { name: 'Coinbase transakcija' })).not.toHaveTextContent('aa21a9ed');
+  });
+});
+
 
 
 

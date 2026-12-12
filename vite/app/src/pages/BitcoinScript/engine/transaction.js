@@ -58,6 +58,7 @@
 //  Split into:
 //
 //    SIGHASH_ALL … SIGHASH_ANYONECANPAY — the signature types
+//    layoutOf             — a transaction's fields, in order
 //    serializeTransaction — the bytes of a transaction
 //    transactionId        — its id, as shown
 //    witnessId            — its id with the witnesses in
@@ -178,37 +179,90 @@ export const SIGHASH_ANYONECANPAY = 0x80;
 
 
 // -----------------------------------------------------------
+// layoutOf
+// -----------------------------------------------------------
+//
+// A transaction's bytes field by field, in the order they are
+// written: every number lowest byte first, every list and
+// every script behind its length, and the id of each spent
+// coin's transaction turned round from the way it is shown.
+// Asked for the witnesses too, and when an input has one,
+// the layout is the newer form: two marker bytes after the
+// version, and every input's witness — the count of its
+// items, then each behind its length — in front of the lock
+// time. An input, an output and a witness are each one entry
+// holding their own fields, with their number; everything
+// else is one field. Each field is named for what it is and
+// carries its bytes as hex.
+//
+// Used by:
+//   - serializeTransaction (below)
+//   - model.js — both transactions, for the page to show
+//     where each script lies
+//   - storage.js — the fields of a block's coinbase
+// -----------------------------------------------------------
+
+export function layoutOf({ version, inputs, outputs, lockTime }, { witnesses = false } = {}) {
+  const carried = witnesses && inputs.some((input) => (input.witness ?? []).length > 0);
+  const length = (hex) => compactSize(byteLength(hex));
+
+  return [
+    { field: 'version', hex: uintLE(version, 4) },
+    ...(carried ? [{ field: 'marker', hex: '0001' }] : []),
+    { field: 'inputCount', hex: compactSize(inputs.length) },
+    ...inputs.map((input, index) => ({
+      field: 'input',
+      index,
+      parts: [
+        { field: 'txid', hex: reverseBytes(input.txid) },
+        { field: 'vout', hex: uintLE(input.vout, 4) },
+        { field: 'scriptLength', hex: length(input.script) },
+        { field: 'scriptSig', hex: input.script },
+        { field: 'sequence', hex: uintLE(input.sequence, 4) },
+      ],
+    })),
+    { field: 'outputCount', hex: compactSize(outputs.length) },
+    ...outputs.map((output, index) => ({
+      field: 'output',
+      index,
+      parts: [
+        { field: 'value', hex: uintLE(output.value, 8) },
+        { field: 'scriptLength', hex: length(output.script) },
+        { field: 'scriptPubKey', hex: output.script },
+      ],
+    })),
+    ...(carried ? inputs.map((input, index) => ({
+      field: 'witness',
+      index,
+      parts: [
+        { field: 'itemCount', hex: compactSize((input.witness ?? []).length) },
+        ...(input.witness ?? []).flatMap((item, at) => [{ field: 'itemLength', index: at, hex: length(item) }, { field: 'item', index: at, hex: item }]),
+      ],
+    })) : []),
+    { field: 'lockTime', hex: uintLE(lockTime, 4) },
+  ];
+}
+
+
+
+
+
+
+
+// -----------------------------------------------------------
 // serializeTransaction
 // -----------------------------------------------------------
 //
-// The bytes of a transaction: every number lowest byte
-// first, every list and every script behind its length, and
-// the id of each spent coin's transaction turned round from
-// the way it is shown. Asked for the witnesses too, and when
-// an input has one, the bytes are the newer form: two marker
-// bytes after the version, and every input's witness — the
-// count of its items, then each behind its length — in front
-// of the lock time.
+// The bytes of a transaction, with the witnesses or without:
+// its layout (above), every field in a row.
 //
 // Used by:
 //   - transactionId, witnessId, signatureHash (below)
 //   - model.js — the raw transactions the page shows
 // -----------------------------------------------------------
 
-export function serializeTransaction({ version, inputs, outputs, lockTime }, { witnesses = false } = {}) {
-  const script = (hex) => `${compactSize(byteLength(hex))}${hex}`;
-  const carried = witnesses && inputs.some((input) => (input.witness ?? []).length > 0);
-
-  return [
-    uintLE(version, 4),
-    carried ? '0001' : '',
-    compactSize(inputs.length),
-    ...inputs.map((input) => `${reverseBytes(input.txid)}${uintLE(input.vout, 4)}${script(input.script)}${uintLE(input.sequence, 4)}`),
-    compactSize(outputs.length),
-    ...outputs.map((output) => `${uintLE(output.value, 8)}${script(output.script)}`),
-    ...(carried ? inputs.map((input) => `${compactSize((input.witness ?? []).length)}${(input.witness ?? []).map(script).join('')}`) : []),
-    uintLE(lockTime, 4),
-  ].join('');
+export function serializeTransaction(transaction, { witnesses = false } = {}) {
+  return layoutOf(transaction, { witnesses }).flatMap((field) => field.parts ?? [field]).map((field) => field.hex).join('');
 }
 
 
@@ -226,6 +280,7 @@ export function serializeTransaction({ version, inputs, outputs, lockTime }, { w
 //
 // Used by:
 //   - model.js — both transactions' ids
+//   - storage.js — the id of a block's coinbase
 // -----------------------------------------------------------
 
 export const transactionId = (transaction) => reverseBytes(hash256(serializeTransaction(transaction)));
@@ -245,6 +300,7 @@ export const transactionId = (transaction) => reverseBytes(hash256(serializeTran
 //
 // Used by:
 //   - model.js — transaction B's id with its witness
+//   - storage.js — the wtxid of a block's coinbase
 // -----------------------------------------------------------
 
 export const witnessId = (transaction) => reverseBytes(hash256(serializeTransaction(transaction, { witnesses: true })));

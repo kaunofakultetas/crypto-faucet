@@ -267,6 +267,79 @@ describe('locks without a key, and locks that wait', () => {
 
 
 // -----------------------------------------------------------
+// B's place in time
+// -----------------------------------------------------------
+//
+// Where on the chain the node would let transaction B in —
+// what the chain on top of the page is coloured by.
+// -----------------------------------------------------------
+
+describe('where on the chain transaction B may go in', () => {
+
+  const timeOf = (id, ...actions) => buildModel(after(stateOf(id), ...actions)).time;
+
+  it('lets the everyday spend in from the block that holds its coin', () => {
+    expect(timeOf('p2pkh')).toEqual({ lockTime: null, wait: null, from: 800000, never: null, accepted: true });
+  });
+
+
+  it('holds a transaction with a lock time back until the chain reaches it', () => {
+    expect(timeOf('timelock')).toEqual({ lockTime: 840000, wait: null, from: 840000, never: null, accepted: true });
+    expect(timeOf('ln-htlc-received')).toMatchObject({ lockTime: 850040, from: 850040, accepted: true });
+  });
+
+
+  it('holds a coin back until it is as old as the input asks, counted from its own block', () => {
+    expect(timeOf('relative')).toEqual({ lockTime: null, wait: 144, from: 849943, never: null, accepted: true });
+    expect(timeOf('relative', { type: 'mined', text: '849900' })).toMatchObject({ wait: 144, from: 850043 });
+    expect(timeOf('inheritance')).toMatchObject({ wait: 52560, from: 842559, accepted: true });
+  });
+
+
+  it('says whether B gets through once it may, even while the chain is too low for it', () => {
+    const early = buildModel(after(stateOf('timelock'), { type: 'height', text: '839999' }));
+
+    expect(early.verification).toMatchObject({ valid: false, failed: 'finality' });
+    expect(early.time).toMatchObject({ from: 840000, accepted: true });
+  });
+
+
+  it('says when B would be turned down at every height: a lock time lower than the script demands, no signature, a coin already spent', () => {
+    expect(timeOf('timelock', { type: 'lock-time', text: '839999' })).toMatchObject({ lockTime: 839999, from: 839999, accepted: false });
+    expect(timeOf('timelock', { type: 'unlock', text: `0 <pubkey:${JONAS}>` })).toMatchObject({ from: 840000, accepted: false });
+    expect(timeOf('relative', { type: 'mined', text: '849900' }, { type: 'coin-spent', value: true })).toMatchObject({ from: 850043, accepted: false });
+  });
+
+
+  it('has no height for an age counted in seconds', () => {
+    expect(timeOf('relative', { type: 'sequence', text: String(2 ** 22 + 1) })).toEqual({ lockTime: null, wait: null, from: null, never: { code: 'sequence-seconds' }, accepted: null });
+  });
+
+
+  it('knows the time but not the verdict while a script cannot be read, and neither while the time cannot', () => {
+    expect(timeOf('timelock', { type: 'unlock', text: 'OP_NIEKAS' })).toEqual({ lockTime: 840000, wait: null, from: 840000, never: null, accepted: null });
+    expect(timeOf('timelock', { type: 'lock-time', text: 'rytoj' })).toBeNull();
+    expect(timeOf('relative', { type: 'sequence', text: 'ilgai' })).toBeNull();
+    expect(timeOf('relative', { type: 'mined', text: 'vakar' })).toBeNull();
+  });
+
+
+  it.each(EXAMPLES)('agrees with the node in "$label": its verdict at that height, and a refusal by the coin or the time one block lower', ({ state }) => {
+    const { time } = buildModel(state);
+    const at = (height) => buildModel(after(state, { type: 'height', text: String(height) })).verification;
+
+    expect(at(time.from).valid).toBe(time.accepted);
+    expect(['coin', 'finality']).toContain(at(time.from - 1).failed);
+  });
+});
+
+
+
+
+
+
+
+// -----------------------------------------------------------
 // Lightning and the swaps
 // -----------------------------------------------------------
 //

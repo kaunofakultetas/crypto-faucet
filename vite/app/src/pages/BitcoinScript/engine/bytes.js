@@ -57,6 +57,7 @@ export const isHex = (text) => typeof text === 'string' && text.length % 2 === 0
 //   - script.js, interpreter.js, transaction.js — every
 //     length written in front of a run of bytes, and every
 //     limit a script must keep
+//   - components/WhereStored.jsx — the size of every field
 // -----------------------------------------------------------
 
 export const byteLength = (hex) => hex.length / 2;
@@ -116,6 +117,10 @@ export const hexOf = (bytes) => [...bytes].map((byte) => byte.toString(16).padSt
 //
 // Used by:
 //   - transaction.js — an id as shown, an id as serialized
+//   - block.js — hashes turned to the order they are joined in
+//   - storage.js — the witness root, as a commitment takes it
+//   - components/WhereStored.jsx — an id as shown, a number
+//     written lowest byte first
 // -----------------------------------------------------------
 
 export const reverseBytes = (hex) => (hex.match(/../g) ?? []).reverse().join('');
@@ -136,6 +141,7 @@ export const reverseBytes = (hex) => (hex.match(/../g) ?? []).reverse().join('')
 // Used by:
 //   - script.js — a quoted literal
 //   - secp256k1.js — a persona's key, made from a sentence
+//   - storage.js — the sentences made-up hashes are made from
 // -----------------------------------------------------------
 
 export const textToHex = (text) => hexOf(new TextEncoder().encode(text));

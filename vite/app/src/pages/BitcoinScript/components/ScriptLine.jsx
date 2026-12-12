@@ -30,11 +30,15 @@
 //  of the script in use — the one a piece pressed in the tray
 //  goes to. A press anywhere on a script makes it that one.
 //
+//  The (i) beside every row's name opens a dialog that shows
+//  where those bytes lie — in which block, which transaction,
+//  which field — and where the node runs them.
+//
 //  Split into (root component last):
 //
 //    CARET        — the bar that marks a landing place
 //    OWN_WORDS    — the two pieces a script is used by
-//    RowHeading   — a row's name and where it comes from
+//    RowHeading   — a row's name, where it comes from, its (i)
 //    ScriptTile   — one word of a script
 //    ScriptRow    — one script
 //    FixedRow     — a script that is only read
@@ -42,15 +46,17 @@
 //    ScriptLine   — the scripts (default export)
 // -----------------------------------------------------------
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IconButton, Tooltip } from '@mui/material';
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 
 import { PHASES, looseLabel } from '../narration';
 import { phaseOf, stopAt } from '../playback';
 import { withWordMoved, withoutWord } from '../tiles';
 import Tile, { PaletteTile, TileCross } from './Tile';
+import WhereStored from './WhereStored';
 
 
 // The bar that marks where a piece is about to land — a
@@ -80,20 +86,38 @@ const OWN_WORDS = {
 //
 // The top of a row: its name — with the name Bitcoin texts
 // know it by for a tooltip, where the row goes by a Lithuanian
-// one — where it comes from, and whatever the row puts beside
-// them.
+// one — the (i) that asks where the row is stored and run,
+// where it comes from, and whatever the row puts beside them.
+// The (i) keeps its press to itself, so pressing it does not
+// make the row the one in use.
 //
 // Used by:
 //   - ScriptRow, FixedRow (below)
 // -----------------------------------------------------------
 
-function RowHeading({ name, children }) {
+function RowHeading({ name, onAbout, children }) {
   const { known } = PHASES[name];
   const title = <h2 className="text-sm font-bold text-slate-900">{PHASES[name].name}</h2>;
 
   return (
     <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">
-      {known === null ? title : <Tooltip describeChild title={`Bitcoin tekstuose šis skriptas vadinamas ${known}.`} arrow placement="top-start">{title}</Tooltip>}
+      <span className="flex items-center">
+        {known === null ? title : <Tooltip describeChild title={`Bitcoin tekstuose šis skriptas vadinamas ${known}.`} arrow placement="top-start">{title}</Tooltip>}
+        <Tooltip title="Kur saugoma ir kur vykdoma" arrow>
+          <IconButton
+            size="small"
+            aria-label={`Kur saugomas ir vykdomas: ${PHASES[name].name}`}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              event.stopPropagation();
+              onAbout(name);
+            }}
+            sx={{ ml: 0.25, p: 0.5, color: 'rgb(100 116 139)' }}
+          >
+            <InfoOutlinedIcon sx={{ fontSize: 18 }} />
+          </IconButton>
+        </Tooltip>
+      </span>
       <span className="text-xs text-slate-600">{PHASES[name].from}</span>
       {children}
     </div>
@@ -178,7 +202,7 @@ function ScriptTile({ tile, carried, crossShown, onLift, onDragEnd, onJump, onRe
 //   - ScriptLine (below)
 // -----------------------------------------------------------
 
-function ScriptRow({ name, tiles, row, inUse, drag, stepper, stopOf, onAim, className = '', children }) {
+function ScriptRow({ name, tiles, row, inUse, drag, stepper, stopOf, onAim, onAbout, className = '', children }) {
 
   // The row's tiles, and the place the keyboard should be at
   // after the next change
@@ -228,7 +252,7 @@ function ScriptRow({ name, tiles, row, inUse, drag, stepper, stopOf, onAim, clas
       }}
       className={`flex min-w-0 flex-col gap-2 rounded-lg border-2 bg-slate-50 px-3 pb-3 pt-2 transition-colors ${over ? 'border-[var(--color-primary)] bg-white' : 'border-slate-300'} ${className}`}
     >
-      <RowHeading name={name}>
+      <RowHeading name={name} onAbout={onAbout}>
         {children}
         {tiles.length > 0 && (
           <Tooltip title={name === 'witness' ? 'Išvalyti witness' : 'Išvalyti skriptą'} arrow>
@@ -283,7 +307,7 @@ function ScriptRow({ name, tiles, row, inUse, drag, stepper, stopOf, onAim, clas
 //     hash
 // -----------------------------------------------------------
 
-function FixedRow({ name, tiles, stepper, stopOf }) {
+function FixedRow({ name, tiles, stepper, stopOf, onAbout }) {
   const jump = (index) => () => {
     const stop = stopOf(index);
     if (stop >= 0) stepper.jump(stop);
@@ -291,7 +315,7 @@ function FixedRow({ name, tiles, stepper, stopOf }) {
 
   return (
     <div data-row={name} className="flex min-w-0 flex-col gap-2 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-3 pb-3 pt-2">
-      <RowHeading name={name} />
+      <RowHeading name={name} onAbout={onAbout} />
       <ol aria-label={PHASES[name].name} className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-3">
         {tiles.map((tile, index) => (
           <li key={tile.key} className="flex max-w-full">
@@ -366,13 +390,18 @@ function OwnPieces({ name, lexicon, drag, onPick }) {
 // the scripts behind a hash or a key, each while it is shown,
 // in the order a node gets to them. The tiles come ready
 // (playback.js): each word with its name and the node's place
-// at it.
+// at it. The row whose (i) was pressed last has its dialog
+// open over the page until it is closed.
 //
 // Used by:
 //   - Page.jsx — the top of the stage
 // -----------------------------------------------------------
 
 export default function ScriptLine({ tapes, rows, stepper, stops, model }) {
+
+  // The row whose dialog is open, or nothing
+  const [about, setAbout] = useState(null);
+
   const { shown } = rows;
   const stopOf = (name) => (index) => stopAt(stops, phaseOf(name, model.b.shown), index);
   const row = (name) => ({
@@ -384,6 +413,7 @@ export default function ScriptLine({ tapes, rows, stepper, stops, model }) {
     stepper,
     stopOf: stopOf(name),
     onAim: rows.aimAt,
+    onAbout: setAbout,
   });
   const behind = (name) => (
     <ScriptRow {...row(name)}>
@@ -402,10 +432,11 @@ export default function ScriptLine({ tapes, rows, stepper, stops, model }) {
         <ScriptRow {...row('lock')} className="xl:flex-1" />
       </div>
       {shown.redeem && behind('redeem')}
-      {shown.program && <FixedRow name="program" tiles={tapes.program} stepper={stepper} stopOf={stopOf('program')} />}
+      {shown.program && <FixedRow name="program" tiles={tapes.program} stepper={stepper} stopOf={stopOf('program')} onAbout={setAbout} />}
       {shown.witnessScript && behind('witnessScript')}
       {shown.leaves && behind('leafA')}
       {shown.leaves && behind('leafB')}
+      {about !== null && <WhereStored name={about} model={model} shown={shown} onClose={() => setAbout(null)} />}
     </section>
   );
 }

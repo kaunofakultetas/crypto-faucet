@@ -41,6 +41,7 @@
 //    quote             — a text in quotes, shortened when long
 //    sequenceMeaning   — what a sequence number promises
 //    ageText           — a coin's age, in confirmations
+//    timeText          — where B stands with time, at a height
 //    labelOf           — a value's name
 //    itemLabel         — a script item's name
 //    wordLabel         — the name of a word in a script's row
@@ -82,6 +83,9 @@ const BLOCKS_OLD = { one: 'bloko', few: 'blokų', other: 'blokų' };
 
 // How counted confirmations are declined after "turi"
 const CONFIRMATIONS_HAD = { one: 'patvirtinimą', few: 'patvirtinimus', other: 'patvirtinimų' };
+
+// "… blocks are left"
+const BLOCKS_LEFT = { one: 'blokas', few: 'blokai', other: 'blokų' };
 
 // How long a text may be before a tile shows only its two ends
 const LONG_TEXT = 24;
@@ -185,6 +189,8 @@ export const STAGES = [
 //   - narrate (below)
 //   - components/ScriptLine.jsx — the rows' headings, and
 //     what Bitcoin texts call each
+//   - components/WhereStored.jsx — the dialog's title, and the
+//     rows in the order they run
 // -----------------------------------------------------------
 
 export const PHASES = {
@@ -239,6 +245,9 @@ export const rowOf = (phase, shown) => (phase === 'leaf' ? (shown === 1 ? 'leafB
 // Used by:
 //   - narrate (below)
 //   - components/Transactions.jsx — the amounts on the cards
+//   - components/BlockDiagram.jsx — a coinbase's new coins
+//   - components/WhereStored.jsx — an amount among a
+//     transaction's fields
 // -----------------------------------------------------------
 
 export function formatAmount(satoshis, unit = 'BTC') {
@@ -262,6 +271,9 @@ export function formatAmount(satoshis, unit = 'BTC') {
 // Used by:
 //   - labelOf, narrate (below)
 //   - tiles.js — bytes a hash was made of
+//   - components/BlockDiagram.jsx — the hashes of the block
+//   - components/WhereStored.jsx — the bytes of a
+//     transaction's fields
 // -----------------------------------------------------------
 
 export const shortHex = (hex, head = 8, tail = 6) => (hex.length > head + tail + 2 ? `${hex.slice(0, head)}…${hex.slice(-tail)}` : hex);
@@ -332,13 +344,48 @@ export function sequenceMeaning(sequence) {
 // not know it yet.
 //
 // Used by:
-//   - components/More.jsx — under the field of the coin's
-//     block
+//   - components/ChainBar.jsx — what the coin's block says
+//     of itself
 // -----------------------------------------------------------
 
 export const ageText = (confirmations) => (confirmations >= 1
   ? `moneta turi ${confirmations} ${pluralForm(confirmations, CONFIRMATIONS_HAD)}`
   : 'grandinė šio bloko dar nepasiekė — mazgas monetos nežino');
+
+
+
+
+
+
+
+// -----------------------------------------------------------
+// timeText
+// -----------------------------------------------------------
+//
+// Where transaction B stands with time when the chain is at a
+// height, in one sentence — the model's place of B in time
+// (model.js) read at that height: the time cannot be told
+// while the numbers it hangs on cannot be read; the coin is
+// not in the chain yet; no height lets B in at all; B has no
+// time locks; it still has so many blocks to wait; or its
+// time locks hold it no longer. Only time is told here — the
+// scripts may still turn B down.
+//
+// Used by:
+//   - components/ChainBar.jsx — beside the chain
+// -----------------------------------------------------------
+
+export function timeText(time, height, mined) {
+  if (time === null) return 'Kol nLockTime ar nSequence neįskaitomi, laiko patikrinti negalima.';
+  if (height < mined) return 'Grandinė dar nepasiekė transakcijos A bloko — mazgas monetos dar nežino.';
+  if (time.never) return errorText(time.never);
+  if (time.lockTime === null && !time.wait) return 'Transakcija B laiko užraktų neturi — į bloką ji gali patekti bet kada.';
+  if (height < time.from) {
+    const left = time.from - height;
+    return `Transakcijai B dar ne laikas: liko ${left} ${pluralForm(left, BLOCKS_LEFT)}.`;
+  }
+  return 'Laikas atėjo: laiko užraktai transakcijos B nebelaiko.';
+}
 
 
 
@@ -372,6 +419,7 @@ export const ageText = (confirmations) => (confirmations >= 1
 //   - itemLabel, narrate (below)
 //   - components/StackView.jsx — the values on the stack
 //   - components/PieceTray.jsx — a hash on offer
+//   - components/WhereStored.jsx — the items of a witness
 // -----------------------------------------------------------
 
 export function labelOf(hex, lexicon, written = null) {
@@ -433,6 +481,8 @@ export function labelOf(hex, lexicon, written = null) {
 //
 // Used by:
 //   - wordLabel, looseLabel, narrate (below)
+//   - components/WhereStored.jsx — the words in a field of a
+//     transaction
 // -----------------------------------------------------------
 
 export function itemLabel(item, lexicon) {

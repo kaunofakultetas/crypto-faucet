@@ -71,6 +71,8 @@
 //    checkerFor   — what the script machine asks of the
 //                   spending transaction
 //    verifySpend  — the four questions, as a timeline
+//    openingOf    — the height from which the time lets a
+//                   transaction in
 // -----------------------------------------------------------
 
 import { byteLength } from './bytes';
@@ -114,8 +116,9 @@ export const MAX_MONEY = 21_000_000 * 100_000_000;
 // 1970.
 //
 // Used by:
-//   - checkerFor, verifySpend (below)
+//   - checkerFor, verifySpend, openingOf (below)
 //   - model.js — the lock time field's limit
+//   - components/ChainBar.jsx — the highest height it shows
 // -----------------------------------------------------------
 
 export const LOCKTIME_THRESHOLD = 500_000_000;
@@ -135,8 +138,9 @@ export const LOCKTIME_THRESHOLD = 500_000_000;
 // whatever its lock time says.
 //
 // Used by:
-//   - checkerFor, verifySpend (below)
+//   - checkerFor, verifySpend, openingOf (below)
 //   - model.js — the sequence of the spending input
+//   - storage.js — the sequence of a coinbase's input
 // -----------------------------------------------------------
 
 export const FINAL_SEQUENCE = 0xffffffff;
@@ -158,7 +162,7 @@ export const FINAL_SEQUENCE = 0xffffffff;
 // sixteen bits.
 //
 // Used by:
-//   - checkerFor, verifySpend (below)
+//   - checkerFor, verifySpend, openingOf (below)
 //   - model.js — what a typed sequence number means
 // -----------------------------------------------------------
 
@@ -180,7 +184,7 @@ export const SEQUENCE = { DISABLED: 2 ** 31, SECONDS: 2 ** 22, COUNTS: 2 ** 16 }
 // thirty-two bits the language's own bit operators keep.
 //
 // Used by:
-//   - checkerFor, verifySpend (below)
+//   - checkerFor, verifySpend, openingOf (below)
 //   - model.js — what a typed sequence number means
 // -----------------------------------------------------------
 
@@ -375,4 +379,49 @@ export function verifySpend({ transaction, inputIndex = 0, coin, unlock, witness
 
   timeline.push({ stage: 'verdict', ok: true, failed: null, error: null, stack: run.steps.at(-1).stack });
   return { timeline, valid: true, failed: null, error: null };
+}
+
+
+
+
+
+
+
+// -----------------------------------------------------------
+// openingOf
+// -----------------------------------------------------------
+//
+// The time question of verifySpend asked the other way round:
+// not whether the transaction may go into the next block with
+// the chain at this height, but from which height of the
+// chain on it may. Hands back the transaction's lock time
+// while it counts — none when it is zero or every input has
+// switched lock times off, and none when it names a date —
+// the age in blocks the input asks of the coin, if it asks
+// one, and that lowest height: the coin's own block, the
+// lock time, the height at which the coin reaches the age —
+// whichever comes last, since the node knows no coin before
+// its block. A lock time that names a date, or an age counted
+// in seconds, keeps the transaction out at every height — the
+// playground has no clock — and then there is no such height,
+// only the node's reason, as verifySpend would give it.
+//
+// Used by:
+//   - model.js — where on the chain transaction B may go in
+// -----------------------------------------------------------
+
+export function openingOf({ transaction, inputIndex = 0, coinHeight }) {
+  const switchedOff = transaction.inputs.every((input) => input.sequence === FINAL_SEQUENCE);
+  const counted = transaction.lockTime !== 0 && !switchedOff;
+  const date = counted && transaction.lockTime >= LOCKTIME_THRESHOLD;
+  const lockTime = counted && !date ? transaction.lockTime : null;
+
+  const { sequence } = transaction.inputs[inputIndex];
+  const relative = transaction.version >= 2 && !hasBit(sequence, SEQUENCE.DISABLED);
+  const seconds = relative && hasBit(sequence, SEQUENCE.SECONDS);
+  const wait = relative && !seconds ? sequence % SEQUENCE.COUNTS : null;
+
+  const never = date ? { code: 'locktime-a-date' } : seconds ? { code: 'sequence-seconds' } : null;
+  const from = never ? null : Math.max(coinHeight, lockTime ?? 0, wait === null ? 0 : coinHeight + wait - 1);
+  return { lockTime, wait, from, never };
 }

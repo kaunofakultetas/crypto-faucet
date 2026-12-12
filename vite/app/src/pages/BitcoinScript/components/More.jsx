@@ -7,14 +7,14 @@
 //  transaction on purpose.
 //
 //    - time — transaction B's lock time and the sequence
-//      number of its input, the height of the node's chain
-//      and the block that holds transaction A. A lock time
-//      above the chain keeps B out of the next block; a
-//      sequence number that asks for a wait keeps it out
-//      until the coin is that many blocks old. Under the two
-//      fields that take some reading stands what they come
-//      to: what the sequence number promises, and how many
-//      confirmations the coin has
+//      number of its input. A lock time above the chain keeps
+//      B out of the next block; a sequence number that asks
+//      for a wait keeps it out until the coin is that many
+//      blocks old. Under the sequence number stands what it
+//      promises. The two heights these are held against —
+//      the chain's and that of the block holding transaction
+//      A — are slid along the chain over the transactions
+//      (ChainBar.jsx), where both locks also show
 //    - the coin — whether another transaction has spent it
 //      already, which makes B a double spend
 //    - the signatures — the moment of signing frozen, instead
@@ -41,7 +41,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import AddIcon from '@mui/icons-material/Add';
 
-import { ageText, problemText, sequenceMeaning } from '../narration';
+import { problemText, sequenceMeaning } from '../narration';
 
 
 // The rows of the script line that can be asked for, by the
@@ -72,7 +72,7 @@ const EXTRA_ROWS = [
 // it stands for by itself.
 //
 // Used by:
-//   - More (below) — the four numbers of time
+//   - More (below) — the two numbers of time
 // -----------------------------------------------------------
 
 function NumberField({ label, text, read, hint = null, placeholder, onChange }) {
@@ -101,7 +101,7 @@ function NumberField({ label, text, read, hint = null, placeholder, onChange }) 
 // More (default export)
 // -----------------------------------------------------------
 //
-// The button that opens the drawer, and the drawer: the four
+// The button that opens the drawer, and the drawer: the two
 // numbers of time, the two switches, and a button for every
 // row of the script line that is not on the page yet — the
 // witness, the scripts that stand behind a hash, the Taproot
@@ -147,14 +147,6 @@ export default function More({ state, model, rows, change, freeze, thaw, startOp
               hint={sequenceMeaning(sequence)}
               placeholder={`0x${sequence.toString(16)}`}
               onChange={(text) => change({ type: 'sequence', text })}
-            />
-            <NumberField label="Grandinės aukštis" text={state.height} read={model.height} onChange={(text) => change({ type: 'height', text })} />
-            <NumberField
-              label="Transakcijos A blokas"
-              text={state.mined}
-              read={model.mined}
-              hint={model.confirmations === null ? null : ageText(model.confirmations)}
-              onChange={(text) => change({ type: 'mined', text })}
             />
           </div>
 

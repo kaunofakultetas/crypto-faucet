@@ -229,6 +229,7 @@ export const wordsOf = (text) => [...text.matchAll(WORD)].map((match) => ({ text
 //   - parseScript (below) — a typed number
 //   - interpreter.js — every result of the arithmetic
 //   - tiles.js — the bytes a typed number is hashed as
+//   - storage.js — the height a coinbase starts with
 // -----------------------------------------------------------
 
 export function numberHex(value) {
@@ -312,6 +313,7 @@ export const isTrue = (hex) => bytesOf(hex).some((byte, index, all) => byte !== 
 //
 // Used by:
 //   - serializeScript (below)
+//   - storage.js — the pushes in a coinbase's input
 // -----------------------------------------------------------
 
 export function pushOf(hex) {

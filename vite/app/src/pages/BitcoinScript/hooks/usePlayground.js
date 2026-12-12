@@ -13,7 +13,8 @@
 //  the scene as it was loaded: a place to play in has to be
 //  a place where nothing can be broken. What is typed into
 //  one field — an amount, a name — counts as one change
-//  however many letters it took.
+//  however many letters it took, and so does one drag of a
+//  height along the chain, however many blocks it went.
 //
 //  Nothing is kept beyond the visit: a reload starts from the
 //  first scene again, and key pairs made on the page are gone
@@ -37,9 +38,11 @@ import { buildModel, reduce } from '../model';
 // How many changes are remembered for taking back
 const HISTORY = 100;
 
-// The changes that arrive a letter at a time, each with the
-// part of the action that tells one field from another
-const TYPED = { 'key/rename': 'id', 'output/amount': null, 'payment/amount': 'index', 'lock-time': null, sequence: null, height: null, mined: null };
+// The changes that arrive a letter — or a block — at a time,
+// each with the part of the action that tells one field from
+// another: for a height, the drag it came with (none for the
+// keyboard's steps)
+const TYPED = { 'key/rename': 'id', 'output/amount': null, 'payment/amount': 'index', 'lock-time': null, sequence: null, height: 'gesture', mined: 'gesture' };
 
 
 

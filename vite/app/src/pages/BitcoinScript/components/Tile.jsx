@@ -32,7 +32,7 @@
 //  Split into (root component last):
 //
 //    INK, PAPER, BROKEN, UNKNOWN — the looks
-//    SIZES, ICON_SIZES — the two sizes
+//    SIZES, ICON_SIZES — the three sizes
 //    STEPS        — the node's place, as a look
 //    ICONS        — the pictures of the named kinds
 //    Tile         — one word or value (default export)
@@ -66,16 +66,18 @@ const BROKEN = 'border-slate-300 bg-slate-100 text-slate-500 line-through';
 // A word the page cannot read
 const UNKNOWN = 'border-red-500 bg-red-50 text-red-800';
 
-// A tile's build in each size: medium in a script and in the
-// tray, large on the stack. The heavier lower edge is what
-// says a tile can be picked up
+// A tile's build in each size: small where the page shows
+// where a script lies, medium in a script and in the tray,
+// large on the stack. The heavier lower edge is what says a
+// tile can be picked up
 const SIZES = {
+  sm: 'gap-1 rounded border-2 border-b-[3px] px-1.5 py-px text-xs',
   md: 'gap-1.5 rounded-md border-2 border-b-[3px] px-2.5 py-1 text-sm',
   lg: 'gap-2 rounded-lg border-2 border-b-4 px-3.5 py-1.5 text-base',
 };
 
 // The size of a tile's picture, in px
-const ICON_SIZES = { md: 16, lg: 19 };
+const ICON_SIZES = { sm: 13, md: 16, lg: 19 };
 
 // What a tile adds for the node's place at it
 const STEPS = {
@@ -133,6 +135,8 @@ const ICONS = {
 //   - PaletteTile (below)
 //   - components/ScriptLine.jsx — the words of a script
 //   - components/StackView.jsx — the values on the stack
+//   - components/WhereStored.jsx — a script inside the field
+//     that holds it
 // -----------------------------------------------------------
 
 export default function Tile({ label, size = 'md', step = 'todo', wide = false }) {
