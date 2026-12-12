@@ -6,7 +6,7 @@
 # ==============================================
 mkdir -p ./_DATA/{backend,dapps,etherpad}
 touch .env
-sudo chown -R 1000:1000 ./_DATA ./_CONFIG
+sudo chown -R 1000:1000 ./_DATA ./_CONFIG ./vite
 
 
 

@@ -89,9 +89,7 @@ services:
     #   dockerfile: Dockerfile.dev                                                     # Dev
 
     user: 1000:1000
-    read_only: true
-    # tmpfs:                                                                           # Dev
-    #   - /home/node/.npm:uid=1000,gid=1000                                            # Dev
+    read_only: true                                                                  # Prod
     # volumes:                                                                         # Dev
     #   - ./vite/app:/app                                                              # Dev
     networks:
