@@ -33,7 +33,7 @@ services:
     networks:
       external: {}
       isolated:
-        ipv4_address: 172.18.102.30
+        ipv4_address: 172.18.123.30
     restart: unless-stopped
   # ------------------------------------------------------------
   # ------------------------------------------------------------
@@ -134,7 +134,7 @@ services:
       # Backend Source Code
       # - ./backend:/app                                                               # Dev
     dns:
-      - 172.18.102.31
+      - 172.18.123.31
     networks:
       - isolated
       # - external                                                                     # Dev
@@ -151,10 +151,10 @@ services:
       - --no-resolv
       - --no-hosts
       - --local=/#/
-      - --address=/#/172.18.102.30
+      - --address=/#/172.18.123.30
     networks:
       isolated:
-        ipv4_address: 172.18.102.31
+        ipv4_address: 172.18.123.31
     restart: unless-stopped
   # ------------------------------------------------------------
   # ------------------------------------------------------------
@@ -292,5 +292,5 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: 172.18.102.0/24
-          gateway: 172.18.102.1
+        - subnet: 172.18.123.0/24
+          gateway: 172.18.123.1
